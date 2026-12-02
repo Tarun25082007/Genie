@@ -19,6 +19,11 @@
     -webkit-user-select: none;
   }
 
+  input, textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
   /* Pixel rendering crispness for retro visual canvas */
   canvas.pixel-perfect {
     image-rendering: -moz-crisp-edges;
@@ -90,4 +95,45 @@
 
 .animate-glitch {
   animation: glitchAnim 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94) both infinite;
+}
+
+/* Custom scrollbar hiding & lightweight enter transitions (preserves Tailwind transform utilities) */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes genieEnter {
+  from {
+    opacity: var(--tw-enter-opacity, 1);
+    translate: var(--tw-enter-translate-x, 0) var(--tw-enter-translate-y, 0);
+    scale: var(--tw-enter-scale, 1);
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+.animate-in {
+  animation-name: genieEnter;
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: both;
+}
+
+.fade-in {
+  --tw-enter-opacity: 0;
+}
+
+.zoom-in-95 {
+  --tw-enter-scale: 0.95;
+}
+
+.slide-in-from-bottom {
+  --tw-enter-translate-y: 1.25rem;
 }

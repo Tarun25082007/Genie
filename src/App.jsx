@@ -6,7 +6,7 @@ import DialogueBox from './components/DialogueBox';
 import WishInputBar from './components/WishInputBar';
 import ThemeCustomizerModal from './components/ThemeCustomizerModal';
 import SettingsModal from './components/SettingsModal';
-import { THEME_SETS, DEFAULT_CUSTOMIZATION, getAvailableThemes } from './data/themes';
+import { THEME_SETS, DEFAULT_CUSTOMIZATION, getAvailableThemes, resolveDefaultGenieCustomization } from './data/themes';
 import { audioSynth } from './engine/audioSynth';
 import { choreographyRunner } from './engine/choreographyRunner';
 import { vfxSystem } from './engine/vfxSystem';
@@ -40,10 +40,46 @@ export default function App() {
     const initialThemes = getAvailableThemes();
     const savedId = safeGetItem('genie_theme_id');
     const initialTheme = (savedId && initialThemes[savedId]) || initialThemes.djinn_classic || THEME_SETS.djinn_classic;
-    return {
+    const defaultCust = {
       player: { ...DEFAULT_CUSTOMIZATION.player },
-      genie: { ...DEFAULT_CUSTOMIZATION.genie, ...(initialTheme.genieDefaults || {}) }
+      genie: resolveDefaultGenieCustomization(initialTheme)
     };
+    const rawSaved = safeGetItem('genie_customization_v1');
+    if (rawSaved) {
+      try {
+        const parsed = JSON.parse(rawSaved);
+        if (parsed && typeof parsed === 'object') {
+          const p = parsed.player && typeof parsed.player === 'object' ? parsed.player : {};
+          const safePlayer = {
+            ...defaultCust.player,
+            ...(typeof p.name === 'string' && p.name.trim() ? { name: p.name.trim().slice(0, 24) } : {}),
+            ...(typeof p.skinColor === 'string' ? { skinColor: p.skinColor } : {}),
+            ...(typeof p.shirtColor === 'string' ? { shirtColor: p.shirtColor } : {}),
+            ...(typeof p.pantsColor === 'string' ? { pantsColor: p.pantsColor } : {}),
+            ...(typeof p.hatStyle === 'string' ? { hatStyle: p.hatStyle } : {})
+          };
+          let safeGenie = defaultCust.genie;
+          if (parsed.genie && typeof parsed.genie === 'object' && (!parsed.themeId || parsed.themeId === initialTheme.id)) {
+            const g = parsed.genie;
+            safeGenie = {
+              ...defaultCust.genie,
+              ...(typeof g.variant === 'string' ? { variant: g.variant } : {}),
+              ...(typeof g.name === 'string' && g.name.trim() ? { name: g.name.trim().slice(0, 48) } : {}),
+              ...(typeof g.role === 'string' && g.role.trim() ? { role: g.role.trim().slice(0, 48) } : {}),
+              ...(typeof g.relic === 'string' ? { relic: g.relic } : {}),
+              ...(typeof g.introDialogue === 'string' ? { introDialogue: g.introDialogue } : {}),
+              ...(typeof g.victoryDialogue === 'string' ? { victoryDialogue: g.victoryDialogue } : {}),
+              ...(typeof g.voiceBaseFreq === 'number' && Number.isFinite(g.voiceBaseFreq) ? { voiceBaseFreq: Math.max(40, Math.min(600, g.voiceBaseFreq)) } : {}),
+              ...(typeof g.maxWishes === 'number' && Number.isFinite(g.maxWishes) ? { maxWishes: Math.max(1, Math.min(5, Math.round(g.maxWishes))) } : {})
+            };
+          }
+          return { player: safePlayer, genie: safeGenie };
+        }
+      } catch {
+        // Ignore malformed saved customization
+      }
+    }
+    return defaultCust;
   });
 
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
@@ -60,50 +96,78 @@ export default function App() {
 
   const victoryTimeoutRef = useRef(null);
   const lastRunOutcomeRef = useRef(null);
+  const audioUnlockedRef = useRef(false);
+  const wishRequestIdRef = useRef(0);
+  const wishAbortControllerRef = useRef(null);
 
   // Settings state
   const [settings, setSettings] = useState(() => {
+    const readClampedNumber = (key, fallback, min, max) => {
+      const raw = safeGetItem(key);
+      if (raw === null || raw === '') return fallback;
+      const parsed = parseFloat(raw);
+      return Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : fallback;
+    };
+
+    const VALID_PROVIDERS = new Set(['ollama_strong', 'ollama_weak', 'groq', 'gemini']);
     let savedProvider = safeGetItem('genie_provider');
-    if (!savedProvider || savedProvider === 'mock' || savedProvider === 'ollama') {
+    if (!savedProvider || !VALID_PROVIDERS.has(savedProvider)) {
       savedProvider = 'ollama_strong';
       safeSetItem('genie_provider', 'ollama_strong');
     }
 
+    const migratedModels = safeGetItem('genie_model_migrated_v1') === 'true';
     let strongModel = safeGetItem('genie_ollamaStrongModel');
-    if (!strongModel || strongModel === 'llama3.3') {
+    if (!strongModel || (!migratedModels && strongModel === 'llama3.3')) {
       strongModel = 'qwen2.5:7b';
       safeSetItem('genie_ollamaStrongModel', 'qwen2.5:7b');
     }
 
     let weakModel = safeGetItem('genie_ollamaWeakModel');
-    if (!weakModel || weakModel === 'llama3.2') {
+    if (!weakModel || (!migratedModels && weakModel === 'llama3.2')) {
       weakModel = 'llama3.2:3b';
       safeSetItem('genie_ollamaWeakModel', 'llama3.2:3b');
     }
+    if (!migratedModels) {
+      safeSetItem('genie_model_migrated_v1', 'true');
+    }
+
+    const savedStage2Mode = safeGetItem('genie_ollamaStage2Mode') === 'hybrid_groq' ? 'hybrid_groq' : 'dual_local';
+    const legacySharedKey = safeGetItem('genie_apiKey') || '';
+    const savedGroqKey =
+      safeGetItem('genie_groqApiKey') ||
+      (legacySharedKey.startsWith('gsk_') ? legacySharedKey : '') ||
+      import.meta.env?.VITE_GROQ_API_KEY ||
+      '';
+    const savedGeminiKey =
+      safeGetItem('genie_geminiApiKey') ||
+      (legacySharedKey.startsWith('AIza') ? legacySharedKey : '') ||
+      import.meta.env?.VITE_GEMINI_API_KEY ||
+      '';
 
     return {
-      masterVolume: 0.7,
-      sfxVolume: 0.8,
-      ambientVolume: 0.3,
-      isMuted: false,
-      gravity: 1.0,
+      masterVolume: readClampedNumber('genie_masterVolume', 0.7, 0, 1),
+      sfxVolume: readClampedNumber('genie_sfxVolume', 0.8, 0, 1),
+      ambientVolume: readClampedNumber('genie_ambientVolume', 0.3, 0, 1),
+      isMuted: safeGetItem('genie_isMuted') === 'true',
+      gravity: readClampedNumber('genie_gravity', 1.0, -1.0, 2.5),
       provider: savedProvider,
       credentials: {
-        apiKey: safeGetItem('genie_apiKey') || (
-          (savedProvider === 'gemini'
-            ? (safeGetItem('genie_geminiApiKey') || import.meta.env?.VITE_GEMINI_API_KEY)
-            : (safeGetItem('genie_groqApiKey') || import.meta.env?.VITE_GROQ_API_KEY)) || ''
-        ),
+        apiKey: savedProvider === 'gemini' ? savedGeminiKey : savedProvider === 'groq' ? savedGroqKey : '',
+        geminiApiKey: savedGeminiKey,
+        groqApiKey: savedGroqKey,
         endpoint: safeGetItem('genie_endpoint') || import.meta.env?.VITE_OLLAMA_ENDPOINT || 'http://localhost:11434',
         model: safeGetItem('genie_model') || import.meta.env?.VITE_OLLAMA_MODEL || '',
         ollamaStrongModel: strongModel,
-        ollamaWeakModel: weakModel
+        ollamaWeakModel: weakModel,
+        ollamaStage2Mode: savedStage2Mode
       }
     };
   });
 
   const theme = themes[currentThemeId] || themes.djinn_classic || THEME_SETS.djinn_classic;
   const maxWishes = customization?.genie?.maxWishes || theme.maxWishes || 3;
+  const activeVoiceBaseFreq = customization?.genie?.voiceBaseFreq || theme.voiceBaseFreq || 130;
 
   // Initial intro dialogue on realm entry or variant switch
   useEffect(() => {
@@ -113,6 +177,7 @@ export default function App() {
       loopholeScore: 100,
       loopholeExplanation: 'State your wish carefully... or your vessel will be harvested.',
       voicePitch: 1.0,
+      voiceBaseFreq: activeVoiceBaseFreq,
       survived: true
     });
   }, [currentThemeId, customization?.genie?.variant]);
@@ -133,21 +198,47 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isSettingsModalOpen, isThemeModalOpen, activeCertificate, isCertificateMinimized]);
 
-  // Clear pending victory timeout on unmount
+  const cancelPendingWishRequest = () => {
+    wishRequestIdRef.current += 1;
+    if (wishAbortControllerRef.current) {
+      wishAbortControllerRef.current.abort();
+      wishAbortControllerRef.current = null;
+    }
+  };
+
+  // Sync persisted audio preferences to Web Audio synthesizer on mount
+  useEffect(() => {
+    audioSynth.setMasterVolume(settings.masterVolume);
+    audioSynth.setSfxVolume(settings.sfxVolume);
+    audioSynth.setAmbientVolume(settings.ambientVolume);
+    audioSynth.setMuted(Boolean(settings.isMuted));
+  }, []);
+
+  // Clear pending victory timeout and in-flight wish request on unmount
   useEffect(() => {
     return () => {
+      cancelPendingWishRequest();
       if (victoryTimeoutRef.current) {
         clearTimeout(victoryTimeoutRef.current);
       }
     };
   }, []);
 
-  // Audio start on first interaction
+  // Audio start on first interaction & seamless theme scale sync afterward
   useEffect(() => {
-    const handleFirstInteraction = () => {
+    if (audioUnlockedRef.current || (audioSynth.ctx && audioSynth.ctx.state === 'running')) {
+      audioUnlockedRef.current = true;
       audioSynth.unlock();
-      const themeKey = currentThemeId === 'shenron_dragon' ? 'shenron' : currentThemeId === 'corporate_demon' ? 'demon' : 'djinn';
-      audioSynth.startAmbientMusic(themeKey);
+      audioSynth.startAmbientMusic(currentThemeId);
+      return () => {
+        audioSynth.stopAmbientMusic();
+      };
+    }
+
+    const handleFirstInteraction = () => {
+      audioUnlockedRef.current = true;
+      audioSynth.unlock();
+      audioSynth.startAmbientMusic(currentThemeId);
       window.removeEventListener('click', handleFirstInteraction);
       window.removeEventListener('keydown', handleFirstInteraction);
     };
@@ -175,23 +266,23 @@ export default function App() {
 
     clearVictoryTimeout();
 
-    // Advance or reset wish progression cleanly if player dismissed minimized pill and typed another wish
+    // Compute next wish number without resetting active streak until LLM director succeeds
+    const prevRunOutcome = lastRunOutcomeRef.current;
     let effectiveWishNumber = wishNumber;
-    if (lastRunOutcomeRef.current === 'died') {
+    let shouldResetRunState = false;
+    let shouldAdvanceWishNumber = false;
+    if (prevRunOutcome === 'died') {
       effectiveWishNumber = 1;
-      setWishNumber(1);
-      setSurvivedWishesCount(0);
-    } else if (lastRunOutcomeRef.current === 'survived') {
+      shouldResetRunState = true;
+    } else if (prevRunOutcome === 'survived') {
       if (wishNumber >= maxWishes) {
         effectiveWishNumber = 1;
-        setWishNumber(1);
-        setSurvivedWishesCount(0);
+        shouldResetRunState = true;
       } else {
         effectiveWishNumber = wishNumber + 1;
-        setWishNumber(effectiveWishNumber);
+        shouldAdvanceWishNumber = true;
       }
     }
-    lastRunOutcomeRef.current = null;
 
     setIsExecuting(true);
     setActiveCertificate(null);
@@ -200,10 +291,14 @@ export default function App() {
 
     const strongName = settings.credentials?.ollamaStrongModel || 'qwen2.5:7b';
     const weakName = settings.credentials?.ollamaWeakModel || 'llama3.2:3b';
-    const providerLabel = settings.provider === 'ollama_strong'
-      ? `Local Ollama (${strongName})`
-      : settings.provider === 'ollama_weak'
-      ? `Local Ollama (${weakName})`
+    const isHybridMode = settings.credentials?.ollamaStage2Mode === 'hybrid_groq';
+    const stage1LabelName = settings.provider === 'ollama_weak' ? weakName : strongName;
+    const providerLabel = (settings.provider === 'ollama_strong' || settings.provider === 'ollama_weak' || settings.provider === 'ollama')
+      ? (isHybridMode
+        ? `Hybrid (${stage1LabelName} + Groq Instant)`
+        : settings.provider === 'ollama_weak'
+        ? `Local Ollama (${weakName})`
+        : `Local Ollama (${strongName} -> ${weakName})`)
       : settings.provider === 'groq'
       ? 'Groq Cloud (Llama-3.3)'
       : settings.provider === 'gemini'
@@ -219,11 +314,18 @@ export default function App() {
       survived: true
     });
 
+    const requestId = ++wishRequestIdRef.current;
+    const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    wishAbortControllerRef.current = abortController;
+
     try {
       const scenario = await interpretWishWithDirector(
         wishText,
         settings.provider,
-        settings.credentials,
+        {
+          ...settings.credentials,
+          ...(abortController ? { signal: abortController.signal } : {})
+        },
         {
           ...theme,
           name: customization?.genie?.name || theme.name,
@@ -234,24 +336,49 @@ export default function App() {
         effectiveWishNumber
       );
 
+      if (wishAbortControllerRef.current === abortController) {
+        wishAbortControllerRef.current = null;
+      }
+      if (requestId !== wishRequestIdRef.current || abortController?.signal?.aborted) {
+        return;
+      }
+
       if (scenario) {
-        if (scenario.from_cache) {
-          vfxSystem.spawnFloatingText(480, 360, '⚡ CACHE HIT!', '#38bdf8', 16);
-          setCurrentDialogue((prev) => ({
-            ...prev,
-            loopholeExplanation: `⚡ [CACHED WISH] Retrieved instantly from persistent local cache (source: ${scenario.cache_source || 'previous LLM run'})`
-          }));
-        } else if (scenario.fallback_used) {
-          vfxSystem.spawnFloatingText(480, 360, '⚙️ PROCEDURAL SYNTH!', '#f59e0b', 16);
-        } else {
-          vfxSystem.spawnFloatingText(480, 360, '🧠 LLM GENERATED!', '#a855f7', 16);
+        if (shouldResetRunState) {
+          setWishNumber(1);
+          setSurvivedWishesCount(0);
+        } else if (shouldAdvanceWishNumber) {
+          setWishNumber(effectiveWishNumber);
         }
-        choreographyRunner.startScenario(scenario);
+        lastRunOutcomeRef.current = null;
+
+        // Start scenario first so onScenarioStart resets the previous stage before spawning source banner VFX
+        choreographyRunner.startScenario({
+          ...scenario,
+          voice_base_freq: activeVoiceBaseFreq
+        });
+        vfxSystem.spawnFloatingText(480, 360, '🧠 LLM GENERATED!', '#a855f7', 16);
       } else {
         setIsExecuting(false);
       }
     } catch (err) {
+      if (wishAbortControllerRef.current === abortController) {
+        wishAbortControllerRef.current = null;
+      }
+      if (err?.name === 'AbortError' || requestId !== wishRequestIdRef.current) {
+        return;
+      }
       console.error('Failed to interpret wish:', err);
+      const errMsg = err?.message || 'LLM Director unavailable.';
+      setCurrentDialogue({
+        speaker: 'LLM Director Error',
+        text: `Could not generate runtime wish via ${providerLabel}: ${errMsg}`,
+        loopholeScore: 0,
+        loopholeExplanation: `Action required: ${errMsg} Open Settings (gear icon) to verify your Ollama server, model, or cloud API key and try again.`,
+        voicePitch: 0.75,
+        survived: false
+      });
+      vfxSystem.spawnFloatingText(480, 360, '⚠️ DIRECTOR ERROR!', '#ef4444', 16);
       setIsExecuting(false);
     }
   };
@@ -295,6 +422,7 @@ export default function App() {
   };
 
   const handleResetSandbox = () => {
+    cancelPendingWishRequest();
     clearVictoryTimeout();
     lastRunOutcomeRef.current = null;
     audioSynth.playButton();
@@ -317,21 +445,33 @@ export default function App() {
 
   const handleToggleOllama = () => {
     audioSynth.playButton();
-    const nextProvider = settings.provider === 'ollama_strong' ? 'ollama_weak' : 'ollama_strong';
-    const next = { ...settings, provider: nextProvider };
-    setSettings(next);
-    safeSetItem('genie_provider', nextProvider);
+    setSettings((prev) => {
+      const nextProvider = prev.provider === 'ollama_strong' ? 'ollama_weak' : 'ollama_strong';
+      safeSetItem('genie_provider', nextProvider);
+      return { ...prev, provider: nextProvider };
+    });
   };
 
   const handleSelectTheme = (themeId) => {
+    cancelPendingWishRequest();
     clearVictoryTimeout();
     lastRunOutcomeRef.current = null;
     const freshThemes = getAvailableThemes();
     setThemes(freshThemes);
     setCurrentThemeId(themeId);
     safeSetItem('genie_theme_id', themeId);
+    const nextTheme = freshThemes[themeId] || THEME_SETS.djinn_classic;
+    setCustomization((prev) => {
+      const nextCust = {
+        player: prev.player,
+        genie: resolveDefaultGenieCustomization(nextTheme)
+      };
+      safeSetItem('genie_customization_v1', JSON.stringify({ themeId, ...nextCust }));
+      return nextCust;
+    });
     setActiveCertificate(null);
     setIsCertificateMinimized(false);
+    setIsExecuting(false);
     setWishNumber(1);
     setSurvivedWishesCount(0);
     setResetTrigger((prev) => prev + 1);
@@ -340,6 +480,7 @@ export default function App() {
   const handleCertificateContinue = () => {
     if (!activeCertificate) return;
     audioSynth.playButton();
+    cancelPendingWishRequest();
     clearVictoryTimeout();
 
     const wasSurvived = activeCertificate.survived;
@@ -369,23 +510,6 @@ export default function App() {
   };
 
   const renderSourceBadge = (cert) => {
-    if (cert.from_cache) {
-      return (
-        <span className="text-[9px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40 font-bold shrink-0">
-          ⚡ CACHED
-        </span>
-      );
-    }
-    if (cert.fallback_used || cert.generation_source === 'procedural_fallback' || cert.generation_source === 'procedural') {
-      return (
-        <span
-          title={cert.fallback_reason || 'Procedural topic synthesis'}
-          className="text-[9px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold shrink-0"
-        >
-          ⚙️ PROCEDURAL
-        </span>
-      );
-    }
     if (cert.generation_source === 'groq') {
       return (
         <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold shrink-0">
@@ -397,6 +521,16 @@ export default function App() {
       return (
         <span className="text-[9px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/40 font-bold shrink-0">
           ✨ GEMINI CLOUD
+        </span>
+      );
+    }
+    if (cert.pipeline === 'hybrid_groq') {
+      return (
+        <span
+          title={`${cert.stage1_model || 'qwen2.5:7b'} + ${cert.stage2_model || 'groq:llama-3.1-8b-instant'}`}
+          className="text-[9px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-bold shrink-0"
+        >
+          ⚡ HYBRID LLM
         </span>
       );
     }
@@ -435,14 +569,27 @@ export default function App() {
           </div>
         </div>
 
-        {/* Action Controls (Mute, Theme, Ollama Switch, Settings, Reset) */}
+        {/* Action Controls (Streak, Mute, Theme, Ollama Switch, Settings, Reset) */}
         <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
+          {survivedWishesCount > 0 && (
+            <span
+              title={`Consecutive wishes survived in current run: ${survivedWishesCount}/${maxWishes}`}
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold"
+            >
+              <CheckCircle2 className="w-3 h-3 shrink-0" />
+              <span>STREAK {survivedWishesCount}/{maxWishes}</span>
+            </span>
+          )}
+
           <button
             type="button"
             onClick={() => {
-              const nextMuted = !settings.isMuted;
-              audioSynth.setMuted(nextMuted);
-              setSettings({ ...settings, isMuted: nextMuted });
+              setSettings((prev) => {
+                const nextMuted = !prev.isMuted;
+                audioSynth.setMuted(nextMuted);
+                safeSetItem('genie_isMuted', String(nextMuted));
+                return { ...prev, isMuted: nextMuted };
+              });
             }}
             aria-label={settings.isMuted ? 'Unmute audio' : 'Mute audio'}
             title={settings.isMuted ? 'Unmute' : 'Mute'}
@@ -547,6 +694,7 @@ export default function App() {
         <DialogueBox
           dialogue={currentDialogue}
           theme={theme}
+          voiceBaseFreq={activeVoiceBaseFreq}
           onDismiss={() => setCurrentDialogue(null)}
           isExecuting={isExecuting}
         />
@@ -567,53 +715,61 @@ export default function App() {
         {activeCertificate && (
           isCertificateMinimized ? (
             <div
-              className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2 rounded-2xl border-2 backdrop-blur-md shadow-2xl animate-in slide-in-from-bottom duration-200 select-none max-w-[92vw]"
-              style={{
-                backgroundColor: theme.chamberColors.bgBottom ? `${theme.chamberColors.bgBottom}ee` : '#0f1325ee',
-                borderColor: activeCertificate.survived ? '#10b981' : theme.chamberColors.accentHex,
-                boxShadow: `0 0 25px ${activeCertificate.survived ? '#10b98144' : theme.chamberColors.accentHex + '44'}`
-              }}
+              key="certificate-pill-wrapper"
+              className="fixed bottom-[6.25rem] inset-x-0 z-50 flex justify-center px-3 pointer-events-none select-none"
             >
-              <div className="flex items-center gap-2 text-xs font-pixel font-bold min-w-0">
-                {activeCertificate.survived ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                ) : (
-                  <Skull className="w-4 h-4 text-rose-400 shrink-0" />
-                )}
-                <span className={`${activeCertificate.survived ? 'text-emerald-300' : 'text-rose-300'} truncate`}>
-                  {activeCertificate.survived ? 'WISH SURVIVED!' : 'RAGDOLL SLAIN!'} ({activeCertificate.loophole_score}/100)
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsCertificateMinimized(false)}
-                className="px-3 py-1 rounded-xl text-xs font-pixel font-bold tracking-wider uppercase transition-all shadow-md active:scale-95 flex items-center gap-1.5 shrink-0"
+              <div
+                className="pointer-events-auto flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 rounded-2xl border-2 backdrop-blur-md shadow-2xl animate-in slide-in-from-bottom duration-200 max-w-full"
                 style={{
-                  backgroundColor: theme.chamberColors.accentHex,
-                  color: '#0a0d1b'
+                  backgroundColor: theme.chamberColors.bgBottom ? `${theme.chamberColors.bgBottom}ee` : '#0f1325ee',
+                  borderColor: activeCertificate.survived ? '#10b981' : theme.chamberColors.accentHex,
+                  boxShadow: `0 0 25px ${activeCertificate.survived ? '#10b98144' : theme.chamberColors.accentHex + '44'}`
                 }}
               >
-                <Eye className="w-3.5 h-3.5" />
-                <span>CERTIFICATE</span>
-              </button>
+                <div className="flex items-center gap-2 text-xs font-pixel font-bold min-w-0">
+                  {activeCertificate.survived ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Skull className="w-4 h-4 text-rose-400 shrink-0" />
+                  )}
+                  <span className={`${activeCertificate.survived ? 'text-emerald-300' : 'text-rose-300'} truncate`}>
+                    {activeCertificate.survived ? 'WISH SURVIVED!' : 'RAGDOLL SLAIN!'} ({activeCertificate.loophole_score}/100)
+                  </span>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  audioSynth.playButton();
-                  setActiveCertificate(null);
-                  setIsCertificateMinimized(false);
-                }}
-                aria-label="Dismiss outcome pill"
-                title="Dismiss"
-                className="p-1 rounded-lg bg-black/40 hover:bg-black/60 border border-slate-700 text-slate-400 hover:text-white shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+                <button
+                  type="button"
+                  aria-label="Open wish outcome certificate"
+                  onClick={() => setIsCertificateMinimized(false)}
+                  className="px-2.5 sm:px-3 py-1 rounded-xl text-xs font-pixel font-bold tracking-wider uppercase transition-all shadow-md active:scale-95 flex items-center gap-1.5 shrink-0"
+                  style={{
+                    backgroundColor: theme.chamberColors.accentHex,
+                    color: '#0a0d1b'
+                  }}
+                >
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">VIEW</span>
+                  <span className="hidden sm:inline">CERTIFICATE</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioSynth.playButton();
+                    setActiveCertificate(null);
+                    setIsCertificateMinimized(false);
+                  }}
+                  aria-label="Dismiss outcome pill"
+                  title="Dismiss"
+                  className="p-1 rounded-lg bg-black/40 hover:bg-black/60 border border-slate-700 text-slate-400 hover:text-white shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           ) : (
             <div
+              key="certificate-modal"
               role="dialog"
               aria-modal="true"
               aria-label="Wish Outcome Certificate"
@@ -760,7 +916,14 @@ export default function App() {
           customization={customization}
           onUpdateCustomization={(newCust) => {
             setCustomization(newCust);
+            safeSetItem('genie_customization_v1', JSON.stringify({ themeId: currentThemeId, ...newCust }));
             setThemes(getAvailableThemes());
+            const nextMax = newCust?.genie?.maxWishes;
+            if (nextMax && wishNumber > nextMax) {
+              setWishNumber(1);
+              setSurvivedWishesCount(0);
+              lastRunOutcomeRef.current = null;
+            }
           }}
           onClose={() => setIsThemeModalOpen(false)}
         />

@@ -1,5 +1,7 @@
 import React from 'react';
 import { RotateCcw, ShieldAlert } from 'lucide-react';
+import { choreographyRunner } from '../engine/choreographyRunner';
+import { vfxSystem } from '../engine/vfxSystem';
 
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -19,6 +21,12 @@ export default class ErrorBoundary extends React.Component {
   }
 
   handleRecover = () => {
+    try {
+      choreographyRunner.reset();
+      vfxSystem.reset();
+    } catch {
+      // Ignore secondary cleanup errors during recovery
+    }
     this.setState({ hasError: false, errorMessage: '' });
   };
 

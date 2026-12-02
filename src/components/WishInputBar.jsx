@@ -50,7 +50,7 @@ export default function WishInputBar({
   const remainingOrbs = Math.max(0, maxWishes - (wishNumber - 1));
 
   return (
-    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-11/12 max-w-3xl z-40 select-none space-y-1.5 transition-all duration-300">
+    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-[95%] sm:w-11/12 max-w-3xl z-40 select-none space-y-1.5 transition-all duration-300">
       {/* Quick-Preset Chips Row (Auto-collapses during execution to uncover stage floor) */}
       <div
         className={`flex items-center gap-1.5 overflow-x-auto scrollbar-none transition-all duration-300 ${
@@ -75,7 +75,7 @@ export default function WishInputBar({
       {/* Main Bar: Input + Orb Counter + Grant + Reset Controls */}
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-2 p-2 rounded-2xl border-2 backdrop-blur-md shadow-2xl transition-all"
+        className="flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 rounded-2xl border-2 backdrop-blur-md shadow-2xl transition-all"
         style={{
           backgroundColor: theme?.chamberColors?.bgBottom
             ? `${theme.chamberColors.bgBottom}${isExecuting ? 'cc' : 'f2'}`
@@ -119,21 +119,34 @@ export default function WishInputBar({
           </div>
         ) : (
           <>
-            <input
-              type="text"
-              aria-label="Enter your wish"
-              value={wishInput}
-              onChange={(e) => setWishInput(e.target.value)}
-              placeholder="Enter your wish..."
-              className="flex-1 min-w-0 bg-black/40 border border-slate-700/60 focus:border-amber-400 rounded-xl px-3 sm:px-4 py-2 text-xs md:text-sm font-pixel text-slate-100 placeholder:text-slate-500 focus:outline-none transition-colors"
-            />
+            <div className="relative flex-1 min-w-0">
+              <input
+                type="text"
+                aria-label="Enter your wish"
+                maxLength={280}
+                value={wishInput}
+                onChange={(e) => setWishInput(e.target.value)}
+                placeholder="Make a wish..."
+                className="w-full bg-black/40 border border-slate-700/60 focus:border-amber-400 rounded-xl px-2.5 sm:px-4 py-2 text-[11px] sm:text-xs md:text-sm font-pixel text-slate-100 placeholder:text-slate-500 focus:outline-none transition-colors pr-12"
+              />
+              {wishInput.length >= 220 && (
+                <span
+                  aria-live="polite"
+                  className={`absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] font-mono pointer-events-none ${
+                    wishInput.length >= 270 ? 'text-rose-400' : 'text-amber-300/80'
+                  }`}
+                >
+                  {wishInput.length}/280
+                </span>
+              )}
+            </div>
 
             {/* Submit Grant Button */}
             <button
               type="submit"
               aria-label="Grant wish"
               disabled={!wishInput.trim()}
-              className="shrink-0 px-3 sm:px-4 py-2 rounded-xl font-pixel text-xs font-bold tracking-wider uppercase transition-all flex items-center gap-1.5 shadow-lg active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="shrink-0 px-2.5 sm:px-4 py-2 rounded-xl font-pixel text-xs font-bold tracking-wider uppercase transition-all flex items-center gap-1 sm:gap-1.5 shadow-lg active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               style={{
                 backgroundColor: theme?.chamberColors?.accentHex || '#ffd166',
                 color: '#090d1c'

@@ -1,5 +1,6 @@
-// Millisecond Choreography Runner Executing the 8 Atomic Verbs & Stage Sequencer
+// Millisecond Choreography Runner Executing the 12 Atomic & Dynamic Verbs + Stage Sequencer
 import { audioSynth } from './audioSynth.js';
+import { setRandomSeed, deriveSeed } from '../utils/prng.js';
 
 export class ChoreographyRunner {
   constructor() {
@@ -7,6 +8,7 @@ export class ChoreographyRunner {
     this.elapsedMs = 0;
     this.isPlaying = false;
     this.currentScenario = null;
+    this.seed = null;
 
     // Camera FX state
     this.cameraFX = {
@@ -39,6 +41,10 @@ export class ChoreographyRunner {
       onMutatePart: null,
       onEmitParticles: null,
       onAttachConstraint: null,
+      onPropBehavior: null,
+      onTweenProp: null,
+      onRagdollState: null,
+      onArenaHazard: null,
       onDialogueUpdate: null,
       onWishCompleted: null
     };
@@ -48,6 +54,10 @@ export class ChoreographyRunner {
     this.currentScenario = scenario;
     this.elapsedMs = 0;
     this.isPlaying = true;
+    this.seed = scenario.seed !== undefined && scenario.seed !== null
+      ? deriveSeed(scenario.seed)
+      : deriveSeed(`${scenario.wishText || scenario.genie_taunt || 'genie'}_${Math.floor(Math.random() * 0xffffffff)}`);
+    setRandomSeed(this.seed);
 
     if (this.handlers.onScenarioStart) {
       this.handlers.onScenarioStart(scenario);
@@ -79,18 +89,21 @@ export class ChoreographyRunner {
     this.timeline = [...rawTimeline].sort((a, b) => a.time_ms - b.time_ms);
 
     // Initial taunt dialogue
+    const baseFreq = Number(scenario.voice_base_freq) || 130;
+    const pitch = scenario.voice_pitch || 1.0;
     if (this.handlers.onDialogueUpdate) {
       this.handlers.onDialogueUpdate({
         speaker: 'The Genie',
         text: scenario.genie_taunt || 'Your wish is granted...',
         loopholeScore: scenario.loophole_score ?? 95,
         loopholeExplanation: scenario.loophole_explanation || '',
-        voicePitch: scenario.voice_pitch || 1.0,
+        voicePitch: pitch,
+        voiceBaseFreq: baseFreq,
         survived: scenario.survived
       });
     }
 
-    audioSynth.playVoiceBlip((scenario.voice_pitch || 1.0) * 440);
+    audioSynth.playVoiceBlip(baseFreq * pitch, 0);
   }
 
   update(dt) {
@@ -171,7 +184,7 @@ export class ChoreographyRunner {
 
       case 'DESTROY_JOINT':
         if (this.handlers.onDestroyJoint) {
-          this.handlers.onDestroyJoint(params.joint || 'neck', params.blood_burst ?? 120);
+          this.handlers.onDestroyJoint(params.joint || params.joint_name || 'neck', params.blood_burst ?? 120);
         }
         audioSynth.playBoneCrunch();
         audioSynth.playBloodSpray();
@@ -179,7 +192,11 @@ export class ChoreographyRunner {
 
       case 'APPLY_FORCE':
         if (this.handlers.onApplyForce) {
-          this.handlers.onApplyForce(params.target || 'all', params.fx ?? 0, params.fy ?? 0);
+          const rawFx = params.fx !== undefined ? params.fx : params.force_x;
+          const rawFy = params.fy !== undefined ? params.fy : params.force_y;
+          const fx = Number.isFinite(Number(rawFx)) ? Math.max(-3, Math.min(3, Number(rawFx))) : 0;
+          const fy = Number.isFinite(Number(rawFy)) ? Math.max(-3, Math.min(3, Number(rawFy))) : 0;
+          this.handlers.onApplyForce(params.target || 'all', fx, fy);
         }
         break;
 
@@ -212,19 +229,56 @@ export class ChoreographyRunner {
         this.executeCameraFX(params);
         break;
 
+      case 'PROP_BEHAVIOR':
+        // Lets spawned props act like autonomous entities instead of dead weights:
+        // behaviors: 'CHARGE_PLAYER' | 'HOMING_SWARM' | 'ORBIT_PLAYER' | 'SHOOT_PROJECTILES' | 'GROW_CONTINUOUSLY' | 'BOUNCE_CHAOS'
+        if (this.handlers.onPropBehavior) {
+          this.handlers.onPropBehavior(params);
+        }
+        break;
+
+      case 'TWEEN_PROP':
+        // Keyframe animation for cinematic sequences (e.g., a claw descending, a portal opening, a vehicle driving across the floor)
+        // params: { target: 'LAST_SPAWNED', to_x, to_y, to_angle, to_scale, duration_ms }
+        if (this.handlers.onTweenProp) {
+          this.handlers.onTweenProp(params);
+        }
+        break;
+
+      case 'RAGDOLL_STATE':
+        // Direct expressive state transitions on the player
+        // state: 'BURN' | 'FREEZE' | 'STRETCH' | 'SQUASH' | 'PETRIFY_STONE' | 'LEVITATE' | 'MANIC_PANIC'
+        if (this.handlers.onRagdollState) {
+          this.handlers.onRagdollState(params);
+        }
+        break;
+
+      case 'ARENA_HAZARD':
+        // Dynamic environmental transformations beyond just dropping the floor
+        // hazard: 'FLOOD_LAVA' | 'FLOOD_ACID' | 'FLOOD_GOLD' | 'ACID_RAIN' | 'METEOR_SHOWER' | 'LASER_SWEEP' | 'ENCAGE_PLAYER'
+        if (this.handlers.onArenaHazard) {
+          this.handlers.onArenaHazard(params);
+        }
+        break;
+
       default:
         console.warn('Unknown atomic verb:', verb);
         break;
     }
   }
 
-  executeWorldModifier(params) {
-    const { modifier } = params;
+  executeWorldModifier(params = {}) {
+    const modifier = String(params.modifier || params.type || '').toUpperCase();
+    const cleanNum = (val, fallback, min = -Infinity, max = Infinity) => {
+      if (val === null || val === undefined || val === '') return fallback;
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+    };
 
     if (modifier === 'GRAVITY') {
-      const gy = params.gravity_y ?? 1.0;
-      const gx = params.gravity_x ?? 0;
-      const duration = typeof params.duration_ms === 'number' ? params.duration_ms : 2600;
+      const gy = cleanNum(params.gravity_y, 1.0, -3.0, 3.0);
+      const gx = cleanNum(params.gravity_x, 0, -2.0, 2.0);
+      const duration = cleanNum(params.duration_ms, 2600, 100, 5000);
       this.worldModifiers.gravityActive = true;
       this.worldModifiers.gravity = { x: gx, y: gy };
       this.worldModifiers.gravityRestoreAtMs = this.elapsedMs + duration;
@@ -233,11 +287,11 @@ export class ChoreographyRunner {
       this.worldModifiers.deleteFloor = true;
       audioSynth.playExplosion();
     } else if (modifier === 'BLACK_HOLE') {
-      const duration = typeof params.duration_ms === 'number' ? params.duration_ms : 2800;
+      const duration = cleanNum(params.duration_ms, 2800, 100, 5000);
       this.worldModifiers.blackHole = {
-        x: params.x ?? 480,
-        y: params.y ?? 250,
-        strength: params.strength ?? 0.008
+        x: cleanNum(params.x, 480, 40, 920),
+        y: cleanNum(params.y, 250, 40, 500),
+        strength: cleanNum(params.strength, 0.008, -0.05, 0.05)
       };
       this.worldModifiers.blackHoleRestoreAtMs = this.elapsedMs + duration;
       audioSynth.playExplosion();
@@ -246,8 +300,12 @@ export class ChoreographyRunner {
     }
   }
 
-  executeCameraFX(params) {
-    const { effect, intensity = 16, duration_ms = 800 } = params;
+  executeCameraFX(params = {}) {
+    const effect = String(params.effect || '').toUpperCase();
+    const rawIntensity = Number(params.intensity);
+    const intensity = Number.isFinite(rawIntensity) ? Math.max(0, Math.min(60, rawIntensity)) : 16;
+    const rawDuration = Number(params.duration_ms);
+    const durationMs = Number.isFinite(rawDuration) ? Math.max(50, Math.min(4500, rawDuration)) : 800;
 
     if (effect === 'SCREEN_SHAKE') {
       this.cameraFX.shake = Math.max(this.cameraFX.shake, intensity);
@@ -256,13 +314,40 @@ export class ChoreographyRunner {
       audioSynth.playBloodSpray();
     } else if (effect === 'SLOW_MOTION') {
       this.cameraFX.slowMotion = true;
-      this.cameraFX.slowMotionEndMs = this.elapsedMs + duration_ms;
+      this.cameraFX.slowMotionEndMs = this.elapsedMs + durationMs;
     } else if (effect === 'ZOOM_ON_PLAYER') {
       this.cameraFX.zoomOnPlayer = true;
-      this.cameraFX.zoomEndMs = this.elapsedMs + duration_ms;
+      this.cameraFX.zoomEndMs = this.elapsedMs + durationMs;
     } else if (effect === 'CRT_GLITCH') {
       this.cameraFX.crtGlitch = 1.0;
     }
+  }
+
+  exportReplayJSON() {
+    if (!this.currentScenario) return null;
+    const seed = this.seed ?? this.currentScenario.seed ?? 1337;
+    return JSON.stringify({
+      version: 1,
+      seed,
+      scenario: {
+        ...this.currentScenario,
+        seed
+      }
+    }, null, 2);
+  }
+
+  importReplayJSON(rawJson) {
+    const parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+    if (!parsed || !parsed.scenario || typeof parsed.scenario !== 'object') {
+      throw new Error('Invalid GENIE replay payload');
+    }
+    const seed = parsed.seed ?? parsed.scenario.seed ?? 1337;
+    const scenarioWithSeed = {
+      ...parsed.scenario,
+      seed
+    };
+    this.startScenario(scenarioWithSeed);
+    return scenarioWithSeed;
   }
 
   reset() {
@@ -270,6 +355,8 @@ export class ChoreographyRunner {
     this.elapsedMs = 0;
     this.isPlaying = false;
     this.currentScenario = null;
+    this.seed = null;
+    setRandomSeed(null);
     this.cameraFX = {
       shake: 0,
       redGoreFlash: 0,

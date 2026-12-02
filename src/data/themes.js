@@ -1,4 +1,4 @@
-// Multi-Theme & Entity Variant System + Extensible Custom Theme Engine + 16x16 Pixel Sprites
+// Multi-Theme & Entity Variant System + Extensible Custom Theme Engine + Procedural Chamber Relics
 import { safeGetItem, safeSetItem } from '../utils/safeStorage.js';
 
 export const THEME_SETS = {
@@ -516,843 +516,474 @@ export const COLOR_PALETTES = {
   genieAuras: ['#06b6d4', '#10b981', '#dc2626', '#8b5cf6', '#f59e0b', '#ec4899', '#eab308', '#059669', '#18181b']
 };
 
-export const PIXEL_SPRITES = {
-  MAGIC_LAMP: {
-    palette: {
-      '.': null,
-      'G': '#ffcc00',
-      'g': '#cca000',
-      'Y': '#fff275',
-      'd': '#806000',
-      'R': '#ef233c',
-      'F': '#ff7b00',
-      'f': '#ffea00'
-    },
-    matrix: [
-      '................',
-      '........ff......',
-      '.......FFFF.....',
-      '........FF......',
-      '.......ddG......',
-      '......dYYYG.....',
-      '....ddGYYGGdd...',
-      '..ddGYYYYGGGGd..',
-      'ddGYYYYYYYYGGd..',
-      'dGGYYYYRRRYGGdd.',
-      '.dGGYYYYYYYYGdd.',
-      '..ddGGGGGGGGdd..',
-      '....dddddddd....',
-      '.....ddGGdd.....',
-      '....dGGGGGGd....',
-      '....dddddddd....'
-    ]
-  },
-  DRAGON_BALL: {
-    palette: {
-      '.': null,
-      'O': '#ff9e00',
-      'o': '#ff6000',
-      'Y': '#ffe066',
-      'R': '#d90429',
-      'W': '#ffffff'
-    },
-    matrix: [
-      '.....OOOOOO.....',
-      '...OOYYYYYYOO...',
-      '..OYYWWYYYYYYO..',
-      '.OYYWWOoRROYYYo.',
-      '.OYYYYoRRRRoYYo.',
-      'OYYYYYoRRRRoYYYo',
-      'OYYYYYoRRRRoYYYo',
-      'OYYYYYoRRRRoYYYo',
-      'OYYYYoRRRRRRoYYo',
-      'OYYYYoRRRRRRoYYo',
-      'OYYYYYoRRRRoYYYo',
-      '.OYYYYoRRRRoYYo.',
-      '.oYYYYoRRRRoYYo.',
-      '..oYYYYYYYYYYo..',
-      '...ooYYYYYYoo...',
-      '.....oooooo.....'
-    ]
-  },
-  NAMEK_DRAGON_BALL: {
-    palette: {
-      '.': null,
-      'G': '#059669',
-      'g': '#047857',
-      'Y': '#facc15',
-      'y': '#eab308',
-      'R': '#dc2626',
-      'W': '#ffffff'
-    },
-    matrix: [
-      '....GGGGGGGG....',
-      '..GGYYYYYYYYGG..',
-      '.GYYWWYYYYYYYYG.',
-      '.GYYWWYYRRRYYYg.',
-      'GYYYYYYRRRRRYYYg',
-      'GYYYYYRRRRRRRYYg',
-      'GYYYYYRRRRRRRYYg',
-      'GYYYYYYRRRRRYYYg',
-      'GYYYYYYRRRRRYYYg',
-      'GYYYYYYYRRRYYYYg',
-      'GYYYYYYYYYYYYYYg',
-      '.GYYYYYYYYYYYYg.',
-      '.gYYYYYYYYYYYYg.',
-      '..ggYYYYYYYYgg..',
-      '....gggggggg....',
-      '................'
-    ]
-  },
-  SUPER_DRAGON_BALL: {
-    palette: {
-      '.': null,
-      'G': '#f59e0b',
-      'g': '#b45309',
-      'Y': '#fef08a',
-      'W': '#ffffff',
-      'R': '#ef4444',
-      'B': '#3b82f6'
-    },
-    matrix: [
-      '.....GGGGGG.....',
-      '...GGYYYYYYGG...',
-      '..GYYWWYYYYYYG..',
-      '.GYYWWYYRRRYYYG.',
-      '.GYYYYYRRRRRYYYg',
-      'GYYYYYRRBRRRRYYg',
-      'GYYYYYRRRRRRRYYg',
-      'GYYYYYRRRRRRRYYg',
-      'GYYYYYYRRRRRYYYg',
-      'GYYYYYYYRRRYYYYg',
-      '.GYYYYYYYYYYYYg.',
-      '..gYYYYYYYYYYg..',
-      '...ggYYYYYYgg...',
-      '.....gggggg.....',
-      '................',
-      '................'
-    ]
-  },
-  CRACKED_DRAGON_BALL: {
-    palette: {
-      '.': null,
-      'D': '#1c1917',
-      'd': '#0c0a09',
-      'P': '#7e22ce',
-      'p': '#581c87',
-      'R': '#991b1b',
-      'r': '#ef4444'
-    },
-    matrix: [
-      '.....DDDDDD.....',
-      '...DDPPPPPPDD...',
-      '..DPPPrPPPPPPd..',
-      '.DPPPrrPPPPPPPd.',
-      '.DPPrrPPPPPPPPd.',
-      'DPPrrPPrPPPPPPPd',
-      'DPPrPPPrrPPPPPPd',
-      'DPPPPPPPPrrPPPPd',
-      'DPPPPPPPPPrrPPPd',
-      'DPPPPPPPPrrPPPPd',
-      'DPPPPPPPPrPPPPPd',
-      '.DPPPPPPPPPPPPd.',
-      '..dDPPPPPPPPdd..',
-      '...ddDPPPPdd....',
-      '.....dddddd.....',
-      '................'
-    ]
-  },
-  FLAME_URN: {
-    palette: {
-      '.': null,
-      'F': '#ffedd5',
-      'Y': '#fde047',
-      'O': '#f97316',
-      'R': '#dc2626',
-      'D': '#18181b',
-      'd': '#27272a'
-    },
-    matrix: [
-      '.......FY.......',
-      '......FOYR......',
-      '.....FOYYOR.....',
-      '......FOOR......',
-      '.....ddDDdd.....',
-      '....dDDDDDDd....',
-      '...dDDDDDDDDd...',
-      '..dDDDDDDDDDDd..',
-      '..dDDDDDDDDDDd..',
-      '..dDDDDDDDDDDd..',
-      '..dDDDDDDDDDDd..',
-      '...dDDDDDDDDd...',
-      '....dDDDDDDd....',
-      '.....ddDDdd.....',
-      '....dDDDDDDd....',
-      '....dddddddd....'
-    ]
-  },
-  ABYSSAL_PEARL: {
-    palette: {
-      '.': null,
-      'C': '#0f766e',
-      'c': '#115e59',
-      'P': '#f0fdfa',
-      'p': '#99f6e4',
-      'S': '#5eead4',
-      'D': '#134e4a'
-    },
-    matrix: [
-      '................',
-      '.....cccccc.....',
-      '...ccCCCCCCcc...',
-      '..cCCCCCCCCCCc..',
-      '.cCCC..PP..CCCc.',
-      'cCCC.PPPPPP.CCCc',
-      'cCC.PPPPPPPP.CCc',
-      'cCC.PPPSPPPP.CCc',
-      'cCC.PPPPPPPP.CCc',
-      'cCCC.PPPPPP.CCCc',
-      '.cCCC..PP..CCCc.',
-      '..cCCCCCCCCCCc..',
-      '...ccCCCCCCcc...',
-      '.....cccccc.....',
-      '....DDDDDDDD....',
-      '................'
-    ]
-  },
-  DESERT_AMULET: {
-    palette: {
-      '.': null,
-      'G': '#f59e0b',
-      'g': '#b45309',
-      'T': '#06b6d4',
-      't': '#0891b2',
-      'Y': '#fde68a'
-    },
-    matrix: [
-      '.......GG.......',
-      '.....GGYYGG.....',
-      '....GYYYYYYG....',
-      '...GYYTTTTYYG...',
-      '..GYYTTTTTTYYG..',
-      '..GYYTTttTTYYG..',
-      '.GYYTTTttTTTYYG.',
-      '.GYYTTttttTTYYG.',
-      '.GYYTTttttTTYYG.',
-      '.GYYTTTttTTTYYG.',
-      '..GYYTTttTTYYG..',
-      '..GYYTTTTTTYYG..',
-      '...GYYTTTTYYG...',
-      '....GYYYYYYG....',
-      '.....GGYYGG.....',
-      '.......GG.......'
-    ]
-  },
-  GOLDEN_PENTACLE: {
-    palette: {
-      '.': null,
-      'Y': '#fef08a',
-      'G': '#eab308',
-      'g': '#a16207',
-      'R': '#dc2626'
-    },
-    matrix: [
-      '.....gggggg.....',
-      '...ggGGGGGGgg...',
-      '..gGGGGGGGGGGg..',
-      '.gGGGGGYGGGGGGg.',
-      '.gGGGGYYYGGGGGG.',
-      'gGGGGYYYYYGGGGgg',
-      'gGGGGYYYYYGGGGgg',
-      'gGGGGYYgYYGGGGgg',
-      'gGGGGYYgYYGGGGgg',
-      'gGGGGYYgYYGGGGgg',
-      'gGGGGYYYYYGGGGgg',
-      '.gGGGGYYYGGGGGG.',
-      '.gGGGGGYGGGGGGg.',
-      '..gGGGGGGGGGGg..',
-      '...ggGGGGGGgg...',
-      '.....gggggg.....'
-    ]
-  },
-  DEMON_TALISMAN: {
-    palette: {
-      '.': null,
-      'D': '#18181b',
-      'd': '#27272a',
-      'R': '#ef4444',
-      'r': '#991b1b',
-      'W': '#ffffff'
-    },
-    matrix: [
-      '.....dddddd.....',
-      '...ddDDDDDDdd...',
-      '..dDDDDDDDDDDd..',
-      '.dDDDDDrrDDDDDd.',
-      '.dDDDDrRRrDDDDd.',
-      'dDDDDDrRRrDDDDDd',
-      'dDDDrrRRRRrrDDDd',
-      'dDDDrRWWWWRrDDDd',
-      'dDDDrRWWWWRrDDDd',
-      'dDDDrrRRRRrrDDDd',
-      'dDDDDDrRRrDDDDDd',
-      '.dDDDDrRRrDDDDd.',
-      '.dDDDDDrrDDDDDd.',
-      '..dDDDDDDDDDDd..',
-      '...ddDDDDDDdd...',
-      '.....dddddd.....'
-    ]
-  },
-  FORBIDDEN_TOME: {
-    palette: {
-      '.': null,
-      'P': '#4c1d95',
-      'p': '#2e1065',
-      'G': '#f59e0b',
-      'V': '#c084fc',
-      'W': '#f5f3ff'
-    },
-    matrix: [
-      '..PPPPPPPPPPPP..',
-      '.PPPPPPPPPPPPPP.',
-      '.PPGGGGGGGGGGPP.',
-      '.PGWWWWWWWWWWGP.',
-      '.PGWVVWVVWVVWGP.',
-      '.PGWWWWWWWWWWGP.',
-      '.PGWVVVVVVVVWGP.',
-      '.PGWWWWWWWWWWGP.',
-      '.PGWVVVVVVVVWGP.',
-      '.PGWWWWWWWWWWGP.',
-      '.PGWVVWVVWVVWGP.',
-      '.PGWWWWWWWWWWGP.',
-      '.PPGGGGGGGGGGPP.',
-      '.PPPPPPPPPPPPPP.',
-      '..pppppppppppp..',
-      '................'
-    ]
-  },
-  BLOOD_CONTRACT: {
-    palette: {
-      '.': null,
-      'P': '#f4ebd0',
-      'p': '#d6c7a1',
-      'R': '#9d0208',
-      'r': '#d00000',
-      'D': '#370617',
-      'K': '#1a0b0e'
-    },
-    matrix: [
-      '..PPPPPPPPPPPP..',
-      '.PPPPPPPPPPPPPP.',
-      '.PPPPPrrPPPrrPP.',
-      '.PPPPPDrrrDDrPP.',
-      '.PPPPPPDDDDPPPP.',
-      '.PPpKKKKKKKKpPP.',
-      '.PPpKKKKKKKKpPP.',
-      '.PPpKKKKKKKKpPP.',
-      '.PPPPPPRRRPPPPP.',
-      '.PPPPPPRRRPPPPP.',
-      '.PPpKKKKKKKKpPP.',
-      '.PPpKKKKKKKKpPP.',
-      '.PPPPPrrrDrrPPP.',
-      '.PPPPPDDDDDDPPP.',
-      '.PPPPPPPPPPPPPP.',
-      '..pppppppppppp..'
-    ]
-  },
-  GOLD_BAR: {
-    palette: {
-      '.': null,
-      'G': '#ffcc00',
-      'Y': '#ffe066',
-      'g': '#cc9900',
-      'd': '#806000'
-    },
-    matrix: [
-      '................',
-      '..YYYYYYYYYYYY..',
-      '.YGGGGGGGGGGGGY.',
-      'YGGGGGGGGGGGGGGY',
-      'YGGGGGGGGGGGGGGd',
-      'YGGGGGGGGGGGGGGd',
-      'YGGGGGGGGGGGGGGd',
-      'YGGGGGGGGGGGGGGd',
-      'YGGGGGGGGGGGGGGd',
-      'YGGGGGGGGGGGGGGd',
-      'YGGGGGGGGGGGGGGd',
-      'YGGGGGGGGGGGGGGd',
-      'YGGGGGGGGGGGGGGd',
-      '.dGGGGGGGGGGGGd.',
-      '..dddddddddddd..',
-      '................'
-    ]
-  },
-  SPIKE_BALL: {
-    palette: {
-      '.': null,
-      'I': '#6c757d',
-      'i': '#adb5bd',
-      'K': '#1f242d',
-      'W': '#ffffff'
-    },
-    matrix: [
-      '.......II.......',
-      '......IIII......',
-      '....KKIIIIKK....',
-      '...KKKIIIIKKK...',
-      '..KKiiiiiiiiKK..',
-      '..KiiiiiiiiiiK..',
-      '.KiiiWWiiiiiiiK.',
-      'IIiiiWWiiiiiiiII',
-      'IIiiiiiiiiiiiiII',
-      '.KiiiiiiiiiiiiK.',
-      '..KiiiiiiiiiiK..',
-      '..KKiiiiiiiiKK..',
-      '...KKKIIIIKKK...',
-      '....KKIIIIKK....',
-      '......IIII......',
-      '.......II.......'
-    ]
-  },
-  TEA_CUP: {
-    palette: {
-      '.': null,
-      'W': '#ffffff',
-      'w': '#e2e8f0',
-      'b': '#92400e',
-      'c': '#38bdf8'
-    },
-    matrix: [
-      '................',
-      '....c..c..c.....',
-      '.....c..c..c....',
-      '....c..c..c.....',
-      '..WWWWWWWWWW....',
-      '..WbbbbbbbbWW...',
-      '..WbbbbbbbbW.W..',
-      '..WbbbbbbbbW.W..',
-      '..WbbbbbbbbWW...',
-      '..WWWWWWWWWW....',
-      '...WWWWWWWW.....',
-      '....WWWWWW......',
-      '....WWWWWW......',
-      '..WWWWWWWWWW....',
-      '.WWWWWWWWWWWW...',
-      '................'
-    ]
-  },
-  BALLOON: {
-    palette: {
-      '.': null,
-      'R': '#ef233c',
-      'r': '#d90429',
-      'h': '#ff758f',
-      'k': '#495057',
-      'w': '#ffffff'
-    },
-    matrix: [
-      '.....rrrrr......',
-      '...rrRRRRRrr....',
-      '..rRRRRRhRRRr...',
-      '.rRRRRRhwhRRRr..',
-      '.rRRRRRhhRRRRr..',
-      'rRRRRRRRRRRRRRr.',
-      'rRRRRRRRRRRRRRr.',
-      'rRRRRRRRRRRRRRr.',
-      '.rRRRRRRRRRRRr..',
-      '..rRRRRRRRRRr...',
-      '...rrRRRRRrr....',
-      '.....rrRrr......',
-      '.......r........',
-      '......kk........',
-      '.......k........',
-      '......kk........'
-    ]
-  },
-  EXAM_SHEET: {
-    palette: {
-      '.': null,
-      'W': '#ffffff',
-      'w': '#e2e8f0',
-      'b': '#94a3b8',
-      'R': '#dc2626',
-      'D': '#475569'
-    },
-    matrix: [
-      '..WWWWWWWWWWWW..',
-      '..Wb........wW..',
-      '..Wb.RRR....wW..',
-      '..Wb.R......wW..',
-      '..Wb.RR..D..wW..',
-      '..Wb.R......wW..',
-      '..Wb.R......wW..',
-      '..Wb........wW..',
-      '..Wb.DDDDDD.wW..',
-      '..Wb.DDDDDD.wW..',
-      '..Wb........wW..',
-      '..Wb.DDDDDD.wW..',
-      '..Wb.DDDDDD.wW..',
-      '..Wb........wW..',
-      '..WwwwwwwwwwwW..',
-      '..WWWWWWWWWWWW..'
-    ]
-  },
-  HORNED_DEER: {
-    palette: {
-      '.': null,
-      'B': '#78350f',
-      'b': '#92400e',
-      'L': '#b45309',
-      'H': '#fde68a',
-      'W': '#ffffff',
-      'k': '#1c1917'
-    },
-    matrix: [
-      '..H..H....H..H..',
-      '..HHHH....HHHH..',
-      '...HH......HH...',
-      '....bBBBBBBb....',
-      '...bBWkBBBkWBb..',
-      '...bBBBBBBBBBb..',
-      '....bBBLkLBBb...',
-      '.....bbBBbb.....',
-      '....bBBBBBBb....',
-      '...bBBBBBBBBb...',
-      '..bBBBBBBBBBBb..',
-      '..bBBBBBBBBBBb..',
-      '..bb........bb..',
-      '..bB........Bb..',
-      '..kk........kk..',
-      '................'
-    ]
-  },
-  GIANT_SANDWICH: {
-    palette: {
-      '.': null,
-      'B': '#d97706',
-      'b': '#b45309',
-      'S': '#fef08a',
-      'G': '#16a34a',
-      'R': '#dc2626',
-      'Y': '#facc15',
-      'M': '#78350f'
-    },
-    matrix: [
-      '....bbBBBBbb....',
-      '..bbBBBBBBBBbb..',
-      '.bBBBBBBBBBBBBb.',
-      '.bBBBBSSBBSSBBb.',
-      '..bbBBBBBBBBbb..',
-      '.GGGGGGGGGGGGGG.',
-      '.RRRRRR..RRRRRR.',
-      '.YYYYYYYYYYYYYY.',
-      '.MMMMMMMMMMMMMM.',
-      '.GGGGGGGGGGGGGG.',
-      '.YYYYYYYYYYYYYY.',
-      '.bbBBBBBBBBBBbb.',
-      'bBBBBBBBBBBBBBBb',
-      'bBBBBBBBBBBBBBBb',
-      '.bbBBBBBBBBBBbb.',
-      '....bbbbbbbb....'
-    ]
-  },
-  SPORTS_CAR: {
-    palette: {
-      '.': null,
-      'R': '#ef233c',
-      'r': '#9d0208',
-      'W': '#ffffff',
-      'G': '#38bdf8',
-      'k': '#111827',
-      'S': '#94a3b8',
-      's': '#cbd5e1',
-      'Y': '#fde047'
-    },
-    matrix: [
-      '................',
-      '................',
-      '.....rrrrrr.....',
-      '....rRGGGGGr....',
-      '...rRGGGGGGGr...',
-      '..rRRRRRRRRRRr..',
-      '.rRRRRRRRRRRRRrY',
-      'rRRRRRRRRRRRRRRr',
-      'rrrrrrrrrrrrrrrr',
-      '.kSkk......kSkk.',
-      'kkSskk....kkSskk',
-      '.kSkk......kSkk.',
-      '................',
-      '................',
-      '................',
-      '................'
-    ]
-  },
-  TUNGSTEN_SARCOPHAGUS: {
-    palette: {
-      '.': null,
-      'T': '#334155',
-      't': '#1e293b',
-      'L': '#64748b',
-      'G': '#ffd166',
-      'k': '#0f172a'
-    },
-    matrix: [
-      '...tttttttttt...',
-      '..tTTTTTTTTTTt..',
-      '.tTTTTTGGTTTTTt.',
-      '.tTTTTGGGGTTTTt.',
-      '.tTTTTTGGTTTTTt.',
-      '.tTTLLTTTTLLTTt.',
-      '.tTTLLTTTTLLTTt.',
-      '.tTTTTTTTTTTTTt.',
-      '.tTTTGGGGGGTTTt.',
-      '.tTTTTTTTTTTTTt.',
-      '.tTTLLTTTTLLTTt.',
-      '.tTTLLTTTTLLTTt.',
-      '.tTTTTTTTTTTTTt.',
-      '..tTTTTTTTTTTt..',
-      '...tttttttttt...',
-      '....kkkkkkkk....'
-    ]
-  },
-  SAFE: {
-    palette: {
-      '.': null,
-      'S': '#475569',
-      's': '#334155',
-      'D': '#1e293b',
-      'L': '#94a3b8',
-      'G': '#fde047'
-    },
-    matrix: [
-      '.DDDDDDDDDDDDDD.',
-      'DSSSSSSSSSSSSSSD',
-      'DSLLLLLLLLLLLLsD',
-      'DSLssssssssssLsD',
-      'DSLss...G...sLsD',
-      'DSLss..GGG..sLsD',
-      'DSLss...G...sLsD',
-      'DSLss.......sLsD',
-      'DSLssssssssssLsD',
-      'DSLssssssssssLsD',
-      'DSLssssssssssLsD',
-      'DSLLLLLLLLLLLLsD',
-      'DSSSSSSSSSSSSSSD',
-      '.DDDDDDDDDDDDDD.',
-      '..DD........DD..',
-      '..DD........DD..'
-    ]
-  },
-  STATUE_FRIEND: {
-    palette: {
-      '.': null,
-      'I': '#64748b',
-      'i': '#475569',
-      'D': '#334155',
-      'L': '#94a3b8',
-      'H': '#ef4444'
-    },
-    matrix: [
-      '.....iiIIii.....',
-      '....iIILLIIi....',
-      '...iIILLLLIIi...',
-      '...iIIi..iIIi...',
-      '....iIIIIIIi....',
-      '..iiIIIIIIIIii..',
-      '.iIIII.HH.IIIIi.',
-      'iIIIIIHHHHIIIIIi',
-      'iIIIII.HH.IIIIIi',
-      'iIIIIIIIIIIIIIIi',
-      '.iIIIIIIIIIIIIi.',
-      '..iIIIIIIIIIIi..',
-      '...iIIi..iIIi...',
-      '...iIIi..iIIi...',
-      '...iIIi..iIIi...',
-      '...DDDD..DDDD...'
-    ]
-  },
-  METEOR: {
-    palette: {
-      '.': null,
-      'F': '#ffedd5',
-      'Y': '#fde047',
-      'O': '#f97316',
-      'R': '#dc2626',
-      'D': '#451a03',
-      'd': '#78350f'
-    },
-    matrix: [
-      '........FY......',
-      '.......FOYR.....',
-      '......FOYYOR....',
-      '.....FOYYOR.....',
-      '....ddDDdd......',
-      '...dDddDd.......',
-      '..dDDDDdd.......',
-      '..dDDDDDDd......',
-      '.dDDDDDDDDd.....',
-      '.dDDDDdDDDdd....',
-      '..dDDddDDDdd....',
-      '...ddDDDDdd.....',
-      '....dddddd......',
-      '.....dddd.......',
-      '......dd........',
-      '................'
-    ]
-  },
-  SUPERCOMPUTER_CORE: {
-    palette: {
-      '.': null,
-      'C': '#00f5d4',
-      'c': '#00bbf9',
-      'M': '#f72585',
-      'D': '#0b0c26',
-      'W': '#ffffff'
-    },
-    matrix: [
-      '..cccccccccccc..',
-      '.cDDDDDDDDDDDDc.',
-      '.cDCWWCDDCWWCDc.',
-      '.cDCWWCDDCWWCDc.',
-      '.cDCCCCDDCCCCDc.',
-      '.cDDDDMMMMDDDDc.',
-      '.cDDDDMMMMDDDDc.',
-      '.cDCcDcDDcDcCDc.',
-      '.cDCcDcDDcDcCDc.',
-      '.cDDDDMMMMDDDDc.',
-      '.cDCCCCDDCCCCDc.',
-      '.cDCWWCDDCWWCDc.',
-      '.cDCWWCDDCWWCDc.',
-      '.cDDDDDDDDDDDDc.',
-      '..cccccccccccc..',
-      '................'
-    ]
-  },
-  GRAND_PIANO: {
-    palette: {
-      '.': null,
-      'K': '#0f172a',
-      'k': '#1e293b',
-      'W': '#f8fafc',
-      'b': '#020617',
-      'G': '#ffd166'
-    },
-    matrix: [
-      '....KKKKKKKKKK..',
-      '...KKKKKKKKKKKK.',
-      '..KKKKKKKKKKKKKK',
-      '.KKKKKKKKKKKKKKK',
-      'KKKKKKKKKKKKKKKK',
-      'KKKKKKKKKKKKKKKK',
-      'KKKKKKKKKKKKKKKK',
-      'KKKKKKKKKKKKKKKK',
-      'KKKKKKKKKKKKKKKK',
-      'KKKKKKKKKKKKKKKK',
-      'KKGGGGGGGGGGGGKK',
-      'WWbWWbWWbWWbWWbW',
-      'WWbWWbWWbWWbWWbW',
-      'WWbWWbWWbWWbWWbW',
-      '.K............K.',
-      '.K............K.'
-    ]
-  },
-  GIANT_BELL: {
-    palette: {
-      '.': null,
-      'B': '#b45309',
-      'b': '#d97706',
-      'Y': '#fbbf24',
-      'D': '#78350f',
-      'S': '#451a03'
-    },
-    matrix: [
-      '.......SS.......',
-      '......SDDS......',
-      '.....SbbbbS.....',
-      '....SbbYYbbS....',
-      '....SbbYYbbS....',
-      '...SbbbYYbbbS...',
-      '...SbbbYYbbbS...',
-      '..SbbbbYYbbbbS..',
-      '..SbbbbYYbbbbS..',
-      '.SbbbbbYYbbbbbS.',
-      '.SbbbbbYYbbbbbS.',
-      'SbbbbbbYYbbbbbbS',
-      'SDDDDDDDDDDDDDDS',
-      '.SSSSSSSSSSSSSS.',
-      '.......DD.......',
-      '......SDDS......'
-    ]
-  },
-  ANVIL: {
-    palette: {
-      '.': null,
-      'D': '#0f172a',
-      'I': '#334155',
-      'S': '#64748b',
-      'L': '#94a3b8',
-      'W': '#e2e8f0'
-    },
-    matrix: [
-      '................',
-      '................',
-      '................',
-      '..DDDDDDDDDDDD..',
-      '.DILLLLLLLLLLID.',
-      'DDISSSSSSSSSSIDD',
-      'DIIISSSSSSSSIIID',
-      '.DDDIIIIIIIIIDDD',
-      '....DIIIIIIID...',
-      '....DIIIIIIID...',
-      '....DIIIIIIID...',
-      '...DDIIIIIIIDD..',
-      '..DDIIIIIIIIIID.',
-      '.DSSSSSSSSSSSSSD',
-      '.DDDDDDDDDDDDDD.',
-      '................'
-    ]
-  }
+export const RELIC_METADATA = {
+  MAGIC_LAMP: { id: 'MAGIC_LAMP', label: 'Mesopotamian Magic Lamp', defaultPrimary: '#fbbf24', defaultSecondary: '#ef233c' },
+  DRAGON_BALL: { id: 'DRAGON_BALL', label: 'Earth Dragon Ball', defaultPrimary: '#f59e0b', defaultSecondary: '#dc2626' },
+  NAMEK_DRAGON_BALL: { id: 'NAMEK_DRAGON_BALL', label: 'Namek Dragon Ball', defaultPrimary: '#059669', defaultSecondary: '#dc2626' },
+  SUPER_DRAGON_BALL: { id: 'SUPER_DRAGON_BALL', label: 'Super Dragon Ball', defaultPrimary: '#f59e0b', defaultSecondary: '#3b82f6' },
+  CRACKED_DRAGON_BALL: { id: 'CRACKED_DRAGON_BALL', label: 'Cracked Shadow Ball', defaultPrimary: '#7e22ce', defaultSecondary: '#ef4444' },
+  FLAME_URN: { id: 'FLAME_URN', label: 'Flame Urn', defaultPrimary: '#27272a', defaultSecondary: '#f97316' },
+  ABYSSAL_PEARL: { id: 'ABYSSAL_PEARL', label: 'Abyssal Pearl', defaultPrimary: '#0f766e', defaultSecondary: '#99f6e4' },
+  DESERT_AMULET: { id: 'DESERT_AMULET', label: 'Desert Amulet', defaultPrimary: '#f59e0b', defaultSecondary: '#06b6d4' },
+  GOLDEN_PENTACLE: { id: 'GOLDEN_PENTACLE', label: 'Golden Pentacle', defaultPrimary: '#eab308', defaultSecondary: '#dc2626' },
+  DEMON_TALISMAN: { id: 'DEMON_TALISMAN', label: 'Demon Talisman', defaultPrimary: '#18181b', defaultSecondary: '#ef4444' },
+  FORBIDDEN_TOME: { id: 'FORBIDDEN_TOME', label: 'Forbidden Tome', defaultPrimary: '#4c1d95', defaultSecondary: '#f59e0b' },
+  BLOOD_CONTRACT: { id: 'BLOOD_CONTRACT', label: 'Blood Contract', defaultPrimary: '#f4ebd0', defaultSecondary: '#d00000' },
+  SUPERCOMPUTER_CORE: { id: 'SUPERCOMPUTER_CORE', label: 'Supercomputer Core', defaultPrimary: '#00f5d4', defaultSecondary: '#f72585' }
 };
 
-export function drawPixelSprite(ctx, spriteKey, x, y, size = 32, flipX = false) {
-  const sprite = PIXEL_SPRITES[spriteKey] || PIXEL_SPRITES.MAGIC_LAMP;
-  if (!sprite) return;
+export function isValidRelicId(relicId) {
+  return typeof relicId === 'string' && Object.prototype.hasOwnProperty.call(RELIC_METADATA, relicId);
+}
 
-  const { matrix, palette } = sprite;
-  const pixelSize = size / matrix.length;
+function drawPolygonStar(ctx, cx, cy, points, outerR, innerR) {
+  ctx.beginPath();
+  for (let i = 0; i < points * 2; i++) {
+    const angle = (i * Math.PI) / points - Math.PI / 2;
+    const r = i % 2 === 0 ? outerR : innerR;
+    const px = cx + Math.cos(angle) * r;
+    const py = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+/**
+ * Draws a procedural Canvas 2D chamber relic silhouette without hardcoded pixel-grid lookups.
+ */
+export function drawProceduralRelic(ctx, relicKey, x, y, size = 32, colors = null) {
+  if (!ctx) return;
+  const key = isValidRelicId(relicKey) ? relicKey : 'MAGIC_LAMP';
+  const meta = RELIC_METADATA[key];
+  const primary = colors?.secondaryColor || meta.defaultPrimary;
+  const accent = colors?.eyeColor || meta.defaultSecondary;
 
   ctx.save();
   ctx.translate(x, y);
-  if (flipX) {
-    ctx.scale(-1, 1);
-    ctx.translate(-size, 0);
-  }
+  ctx.scale(size / 32, size / 32);
 
-  for (let r = 0; r < matrix.length; r++) {
-    const row = matrix[r];
-    for (let c = 0; c < row.length; c++) {
-      const char = row[c];
-      const color = palette[char];
-      if (color) {
-        ctx.fillStyle = color;
-        ctx.fillRect(c * pixelSize, r * pixelSize, pixelSize + 0.1, pixelSize + 0.1);
+  switch (key) {
+    case 'DRAGON_BALL':
+    case 'NAMEK_DRAGON_BALL':
+    case 'SUPER_DRAGON_BALL':
+    case 'CRACKED_DRAGON_BALL': {
+      const isNamek = key === 'NAMEK_DRAGON_BALL';
+      const isSuper = key === 'SUPER_DRAGON_BALL';
+      const isCracked = key === 'CRACKED_DRAGON_BALL';
+
+      ctx.fillStyle = isCracked ? '#1c1917' : isNamek ? '#047857' : isSuper ? '#d97706' : '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(16, 17, 12.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = isCracked ? '#581c87' : isNamek ? '#10b981' : isSuper ? '#fde047' : '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(16, 16.5, 10.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isCracked) {
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(9, 10);
+        ctx.lineTo(15, 15);
+        ctx.lineTo(13, 20);
+        ctx.lineTo(22, 25);
+        ctx.moveTo(15, 15);
+        ctx.lineTo(23, 12);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = isSuper ? '#ef4444' : '#dc2626';
+        drawPolygonStar(ctx, 13, 15, 5, 3.0, 1.3);
+        ctx.fill();
+        drawPolygonStar(ctx, 20, 15, 5, 2.7, 1.2);
+        ctx.fill();
+        drawPolygonStar(ctx, 16, 21, 5, 2.7, 1.2);
+        ctx.fill();
       }
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.beginPath();
+      ctx.arc(11.5, 11.5, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'FLAME_URN': {
+      ctx.fillStyle = '#27272a';
+      ctx.strokeStyle = '#52525b';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(11, 29);
+      ctx.lineTo(21, 29);
+      ctx.lineTo(19, 25);
+      ctx.quadraticCurveTo(25, 19, 22, 12);
+      ctx.lineTo(10, 12);
+      ctx.quadraticCurveTo(7, 19, 13, 25);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.moveTo(12, 12);
+      ctx.quadraticCurveTo(16, 1, 20, 12);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.moveTo(14, 12);
+      ctx.quadraticCurveTo(16, 4, 18, 12);
+      ctx.fill();
+      break;
+    }
+
+    case 'ABYSSAL_PEARL': {
+      ctx.fillStyle = '#0f766e';
+      ctx.strokeStyle = '#134e4a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(16, 20, 11, Math.PI, 0, true);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f0fdfa';
+      ctx.beginPath();
+      ctx.arc(16, 17, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#5eead4';
+      ctx.beginPath();
+      ctx.arc(14, 15, 2, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'DESERT_AMULET': {
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath();
+      ctx.moveTo(4, 14);
+      ctx.lineTo(12, 12);
+      ctx.lineTo(20, 12);
+      ctx.lineTo(28, 14);
+      ctx.lineTo(21, 20);
+      ctx.lineTo(11, 20);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(16, 16, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#06b6d4';
+      ctx.beginPath();
+      ctx.moveTo(16, 10);
+      ctx.lineTo(21, 16);
+      ctx.lineTo(16, 22);
+      ctx.lineTo(11, 16);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+
+    case 'GOLDEN_PENTACLE': {
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(16, 16, 12, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.8;
+      drawPolygonStar(ctx, 16, 16, 5, 10.5, 4.4);
+      ctx.stroke();
+
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(16, 16, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'DEMON_TALISMAN': {
+      ctx.fillStyle = '#18181b';
+      ctx.strokeStyle = '#991b1b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(16, 3);
+      ctx.lineTo(27, 16);
+      ctx.lineTo(16, 29);
+      ctx.lineTo(5, 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(16, 16, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(15.2, 13, 1.6, 6);
+      break;
+    }
+
+    case 'FORBIDDEN_TOME': {
+      ctx.fillStyle = '#2e1065';
+      ctx.fillRect(6, 5, 20, 23);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(6, 5, 20, 23);
+      ctx.fillStyle = '#f5f3ff';
+      ctx.fillRect(9, 25, 16, 2);
+      ctx.fillStyle = '#c084fc';
+      ctx.beginPath();
+      ctx.arc(16, 15, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1e1b4b';
+      ctx.beginPath();
+      ctx.arc(16, 15, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'BLOOD_CONTRACT': {
+      ctx.fillStyle = '#f4ebd0';
+      ctx.fillRect(7, 5, 18, 22);
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(5, 4, 22, 3);
+      ctx.fillRect(5, 25, 22, 3);
+      ctx.fillStyle = '#1a0b0e';
+      ctx.fillRect(10, 10, 12, 1.5);
+      ctx.fillRect(10, 14, 10, 1.5);
+      ctx.fillRect(10, 18, 8, 1.5);
+      ctx.fillStyle = '#d00000';
+      ctx.beginPath();
+      ctx.arc(20, 22, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'SUPERCOMPUTER_CORE': {
+      ctx.fillStyle = '#0b0c26';
+      ctx.strokeStyle = '#00f5d4';
+      ctx.lineWidth = 2;
+      ctx.fillRect(5, 5, 22, 22);
+      ctx.strokeRect(5, 5, 22, 22);
+      ctx.fillStyle = '#f72585';
+      ctx.fillRect(11, 11, 10, 10);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(14, 14, 4, 4);
+      break;
+    }
+
+    case 'MAGIC_LAMP':
+    default: {
+      // Base pedestal
+      ctx.fillStyle = '#806000';
+      ctx.fillRect(10, 26, 12, 3);
+      // Curved handle on left
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(8.5, 18, 3.8, Math.PI * 0.5, Math.PI * 1.65);
+      ctx.stroke();
+      // Main brass belly
+      ctx.fillStyle = primary || '#fbbf24';
+      ctx.beginPath();
+      ctx.moveTo(8, 20);
+      ctx.quadraticCurveTo(15, 12, 24, 17);
+      ctx.quadraticCurveTo(21, 26, 15, 26);
+      ctx.quadraticCurveTo(10, 26, 8, 20);
+      ctx.closePath();
+      ctx.fill();
+      // Tapered spout
+      ctx.beginPath();
+      ctx.moveTo(21, 17);
+      ctx.lineTo(28, 11);
+      ctx.lineTo(24, 19);
+      ctx.closePath();
+      ctx.fill();
+      // Lid jewel & flame tip
+      ctx.fillStyle = accent || '#ef233c';
+      ctx.beginPath();
+      ctx.arc(16, 19.5, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff7b00';
+      ctx.beginPath();
+      ctx.moveTo(27, 11);
+      ctx.quadraticCurveTo(28, 5, 29.5, 11);
+      ctx.fill();
+      break;
     }
   }
+
   ctx.restore();
+}
+
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+function sanitizeThemeHex(val, fallback) {
+  if (typeof val !== 'string') return fallback;
+  const trimmed = val.trim();
+  return HEX_COLOR_RE.test(trimmed) ? trimmed : fallback;
+}
+
+export function normalizeThemeDefinition(rawTheme, fallbackBase = THEME_SETS.djinn_classic) {
+  if (!rawTheme || typeof rawTheme !== 'object' || Array.isArray(rawTheme)) {
+    return null;
+  }
+
+  const rawId = typeof rawTheme.id === 'string' ? rawTheme.id.trim() : '';
+  if (!rawId || rawId === '__proto__' || rawId === 'constructor' || rawId === 'prototype') {
+    return null;
+  }
+
+  const baseColors = fallbackBase.chamberColors;
+  const srcColors = rawTheme.chamberColors && typeof rawTheme.chamberColors === 'object' ? rawTheme.chamberColors : {};
+  const chamberColors = {
+    bgTop: sanitizeThemeHex(srcColors.bgTop, baseColors.bgTop),
+    bgBottom: sanitizeThemeHex(srcColors.bgBottom, baseColors.bgBottom),
+    brickPrimary: sanitizeThemeHex(srcColors.brickPrimary, baseColors.brickPrimary),
+    brickSecondary: sanitizeThemeHex(srcColors.brickSecondary, baseColors.brickSecondary),
+    brickMortar: sanitizeThemeHex(srcColors.brickMortar, baseColors.brickMortar),
+    torchFlame: sanitizeThemeHex(srcColors.torchFlame, baseColors.torchFlame),
+    accentHex: sanitizeThemeHex(srcColors.accentHex, baseColors.accentHex)
+  };
+
+  const baseGenie = fallbackBase.genieDefaults;
+  const srcGenie = rawTheme.genieDefaults && typeof rawTheme.genieDefaults === 'object' ? rawTheme.genieDefaults : {};
+  const resolvedRelic = isValidRelicId(srcGenie.relic) ? srcGenie.relic : baseGenie.relic;
+  const rawFreq = Number(srcGenie.voiceBaseFreq);
+  const voiceBaseFreq = Number.isFinite(rawFreq) ? Math.max(40, Math.min(600, rawFreq)) : baseGenie.voiceBaseFreq;
+  const maxWishesNum = Number(rawTheme.maxWishes);
+  const maxWishes = Number.isFinite(maxWishesNum) ? Math.max(1, Math.min(5, Math.round(maxWishesNum))) : 3;
+
+  const genieDefaults = {
+    archetype: typeof srcGenie.archetype === 'string' && srcGenie.archetype.trim() ? srcGenie.archetype.trim() : baseGenie.archetype,
+    variant: typeof srcGenie.variant === 'string' && srcGenie.variant.trim() ? srcGenie.variant.trim() : rawId,
+    primaryColor: sanitizeThemeHex(srcGenie.primaryColor, baseGenie.primaryColor),
+    secondaryColor: sanitizeThemeHex(srcGenie.secondaryColor, baseGenie.secondaryColor),
+    eyeColor: sanitizeThemeHex(srcGenie.eyeColor, baseGenie.eyeColor),
+    relic: resolvedRelic,
+    auraParticleType: typeof srcGenie.auraParticleType === 'string' && srcGenie.auraParticleType.trim()
+      ? srcGenie.auraParticleType.trim()
+      : baseGenie.auraParticleType,
+    voiceBaseFreq
+  };
+
+  const cleanName = typeof rawTheme.name === 'string' && rawTheme.name.trim() ? rawTheme.name.trim().slice(0, 80) : 'Custom Entity';
+  const cleanRole = typeof rawTheme.role === 'string' && rawTheme.role.trim() ? rawTheme.role.trim().slice(0, 120) : fallbackBase.role;
+  const cleanSubtitle = typeof rawTheme.subtitle === 'string' && rawTheme.subtitle.trim()
+    ? rawTheme.subtitle.trim().slice(0, 100)
+    : `Custom Theme • ${maxWishes} Wishes`;
+  const cleanIntro = typeof rawTheme.introDialogue === 'string' && rawTheme.introDialogue.trim()
+    ? rawTheme.introDialogue.trim().slice(0, 400)
+    : `${cleanName} has entered the chamber. Speak carefully!`;
+  const cleanVictory = typeof rawTheme.victoryDialogue === 'string' && rawTheme.victoryDialogue.trim()
+    ? rawTheme.victoryDialogue.trim().slice(0, 400)
+    : 'You outsmarted the curse! All wishes survived!';
+  const cleanPersona = typeof rawTheme.personaPrompt === 'string' && rawTheme.personaPrompt.trim()
+    ? rawTheme.personaPrompt.trim().slice(0, 500)
+    : fallbackBase.personaPrompt;
+
+  const rawVariants = Array.isArray(rawTheme.entityVariants) && rawTheme.entityVariants.length > 0
+    ? rawTheme.entityVariants
+    : [
+        {
+          id: genieDefaults.variant,
+          name: cleanName,
+          subtitle: `${maxWishes} Wishes`,
+          archetype: genieDefaults.archetype,
+          maxWishes,
+          role: cleanRole,
+          introDialogue: cleanIntro,
+          victoryDialogue: cleanVictory,
+          primaryColor: genieDefaults.primaryColor,
+          secondaryColor: genieDefaults.secondaryColor,
+          eyeColor: genieDefaults.eyeColor,
+          relic: genieDefaults.relic,
+          auraParticleType: genieDefaults.auraParticleType,
+          voiceBaseFreq: genieDefaults.voiceBaseFreq
+        }
+      ];
+
+  const entityVariants = rawVariants.map((v, idx) => ({
+    id: typeof v?.id === 'string' && v.id.trim() ? v.id.trim() : `${rawId}_v${idx}`,
+    name: typeof v?.name === 'string' && v.name.trim() ? v.name.trim().slice(0, 80) : cleanName,
+    subtitle: typeof v?.subtitle === 'string' && v.subtitle.trim() ? v.subtitle.trim().slice(0, 100) : `${maxWishes} Wishes`,
+    archetype: typeof v?.archetype === 'string' && v.archetype.trim() ? v.archetype.trim() : genieDefaults.archetype,
+    maxWishes: Number.isFinite(Number(v?.maxWishes)) ? Math.max(1, Math.min(5, Math.round(Number(v.maxWishes)))) : maxWishes,
+    role: typeof v?.role === 'string' && v.role.trim() ? v.role.trim().slice(0, 120) : cleanRole,
+    introDialogue: typeof v?.introDialogue === 'string' && v.introDialogue.trim() ? v.introDialogue.trim().slice(0, 400) : cleanIntro,
+    victoryDialogue: typeof v?.victoryDialogue === 'string' && v.victoryDialogue.trim() ? v.victoryDialogue.trim().slice(0, 400) : cleanVictory,
+    primaryColor: sanitizeThemeHex(v?.primaryColor, genieDefaults.primaryColor),
+    secondaryColor: sanitizeThemeHex(v?.secondaryColor, genieDefaults.secondaryColor),
+    eyeColor: sanitizeThemeHex(v?.eyeColor, genieDefaults.eyeColor),
+    relic: isValidRelicId(v?.relic) ? v.relic : genieDefaults.relic,
+    auraParticleType: typeof v?.auraParticleType === 'string' && v.auraParticleType.trim() ? v.auraParticleType.trim() : genieDefaults.auraParticleType,
+    voiceBaseFreq: Number.isFinite(Number(v?.voiceBaseFreq)) ? Math.max(40, Math.min(600, Number(v.voiceBaseFreq))) : genieDefaults.voiceBaseFreq
+  }));
+
+  return {
+    id: rawId,
+    isCustom: Boolean(rawTheme.isCustom ?? true),
+    name: cleanName,
+    subtitle: cleanSubtitle,
+    maxWishes,
+    defaultVariant: typeof rawTheme.defaultVariant === 'string' && rawTheme.defaultVariant.trim()
+      ? rawTheme.defaultVariant.trim()
+      : entityVariants[0].id,
+    role: cleanRole,
+    introDialogue: cleanIntro,
+    victoryDialogue: cleanVictory,
+    personaPrompt: cleanPersona,
+    chamberColors,
+    genieDefaults,
+    entityVariants
+  };
+}
+
+export function resolveDefaultGenieCustomization(theme) {
+  if (!theme || typeof theme !== 'object') {
+    return { ...DEFAULT_CUSTOMIZATION.genie };
+  }
+  const variants = Array.isArray(theme.entityVariants) ? theme.entityVariants : [];
+  const defaultVariant =
+    variants.find((v) => v.id === theme.defaultVariant) ||
+    variants[0] ||
+    null;
+
+  return {
+    ...DEFAULT_CUSTOMIZATION.genie,
+    ...(theme.genieDefaults || {}),
+    ...(defaultVariant || {}),
+    variant: defaultVariant?.id || theme.defaultVariant || theme.genieDefaults?.variant || DEFAULT_CUSTOMIZATION.genie.variant,
+    name: defaultVariant?.name || theme.name,
+    role: defaultVariant?.role || theme.role,
+    maxWishes: defaultVariant?.maxWishes ?? theme.maxWishes ?? 3,
+    introDialogue: defaultVariant?.introDialogue || theme.introDialogue,
+    victoryDialogue: defaultVariant?.victoryDialogue || theme.victoryDialogue
+  };
 }
 
 /**
  * Returns all built-in themes merged with user-defined custom themes from localStorage
  */
 export function getAvailableThemes() {
-  let custom = {};
+  const custom = {};
   try {
     const stored = safeGetItem('genie_custom_themes');
     if (stored) {
       const parsed = JSON.parse(stored);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        custom = parsed;
+        for (const [key, val] of Object.entries(parsed)) {
+          if (THEME_SETS[key] || key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+          const normalized = normalizeThemeDefinition({ ...(val || {}), id: val?.id || key });
+          if (normalized) {
+            custom[normalized.id] = normalized;
+          }
+        }
       }
     }
   } catch (err) {
@@ -1370,6 +1001,9 @@ export function getAvailableThemes() {
  */
 export function saveCustomTheme(themeObj) {
   try {
+    const normalized = normalizeThemeDefinition(themeObj);
+    if (!normalized || THEME_SETS[normalized.id]) return false;
+
     const current = getAvailableThemes();
     const storedCustoms = {};
     Object.keys(current).forEach((k) => {
@@ -1378,9 +1012,8 @@ export function saveCustomTheme(themeObj) {
       }
     });
 
-    storedCustoms[themeObj.id] = themeObj;
-    safeSetItem('genie_custom_themes', JSON.stringify(storedCustoms));
-    return true;
+    storedCustoms[normalized.id] = normalized;
+    return safeSetItem('genie_custom_themes', JSON.stringify(storedCustoms));
   } catch (err) {
     console.error('Failed to save custom theme:', err);
     return false;

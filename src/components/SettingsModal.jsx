@@ -2,9 +2,10 @@
 import React, { useState } from 'react';
 import { audioSynth } from '../engine/audioSynth';
 import { testProviderConnection } from '../services/llmDirector';
-import { getWishCacheStats, clearWishCache } from '../services/wishCache';
 import { safeGetItem, safeSetItem } from '../utils/safeStorage';
-import { Settings, Volume2, Cpu, Key, CheckCircle2, AlertCircle, Loader2, X, Terminal, ExternalLink, Zap, Database, Trash2 } from 'lucide-react';
+import { Settings, Volume2, Cpu, Key, CheckCircle2, AlertCircle, Loader2, X, Terminal, ExternalLink, Zap, Gauge } from 'lucide-react';
+
+const ALLOWED_PROVIDERS = new Set(['ollama_strong', 'ollama_weak', 'groq', 'gemini']);
 
 export default function SettingsModal({
   settings,
@@ -13,52 +14,70 @@ export default function SettingsModal({
   theme
 }) {
   const [testStatus, setTestStatus] = useState(null);
-  const [cacheStats, setCacheStats] = useState(() => getWishCacheStats());
 
-  const handleClearCache = () => {
-    if (window.confirm('Clear all stored wish scenarios from local cache?')) {
-      audioSynth.playButton();
-      clearWishCache();
-      setCacheStats(getWishCacheStats());
-    }
+  const patchSettings = (updater) => {
+    onUpdateSettings((prev) => {
+      const base = prev || settings;
+      return typeof updater === 'function' ? updater(base) : { ...base, ...updater };
+    });
   };
 
   const handleProviderChange = (newProvider) => {
     audioSynth.playButton();
-    let apiKey = settings.credentials?.apiKey;
-    if (newProvider === 'gemini') {
-      apiKey = safeGetItem('genie_geminiApiKey') || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GEMINI_API_KEY) || apiKey || '';
-    } else if (newProvider === 'groq') {
-      apiKey = safeGetItem('genie_groqApiKey') || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GROQ_API_KEY) || apiKey || '';
-    }
-
-    const next = {
-      ...settings,
-      provider: newProvider,
-      credentials: {
-        ...settings.credentials,
-        ...(apiKey !== undefined ? { apiKey } : {})
-      }
-    };
-    onUpdateSettings(next);
     safeSetItem('genie_provider', newProvider);
+    patchSettings((prev) => {
+      let apiKey = '';
+      if (newProvider === 'gemini') {
+        apiKey =
+          prev.credentials?.geminiApiKey ||
+          safeGetItem('genie_geminiApiKey') ||
+          (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GEMINI_API_KEY) ||
+          '';
+      } else if (newProvider === 'groq') {
+        apiKey =
+          prev.credentials?.groqApiKey ||
+          safeGetItem('genie_groqApiKey') ||
+          (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GROQ_API_KEY) ||
+          '';
+      }
+      return {
+        ...prev,
+        provider: newProvider,
+        credentials: {
+          ...prev.credentials,
+          apiKey
+        }
+      };
+    });
     setTestStatus(null);
   };
 
   const handleCredentialChange = (field, val) => {
-    const next = {
-      ...settings,
-      credentials: {
-        ...settings.credentials,
+    patchSettings((prev) => {
+      const curProvider = prev.provider || 'ollama_strong';
+      const nextCreds = {
+        ...prev.credentials,
         [field]: val
+      };
+      if (field === 'apiKey') {
+        if (curProvider === 'gemini') {
+          nextCreds.geminiApiKey = val;
+          safeSetItem('genie_geminiApiKey', val);
+        } else if (curProvider === 'groq') {
+          nextCreds.groqApiKey = val;
+          safeSetItem('genie_groqApiKey', val);
+        }
+      } else {
+        safeSetItem(`genie_${field}`, val);
+        if (field === 'groqApiKey' && curProvider === 'groq') {
+          nextCreds.apiKey = val;
+        }
       }
-    };
-    onUpdateSettings(next);
-    safeSetItem(`genie_${field}`, val);
-    if (field === 'apiKey') {
-      if (settings.provider === 'gemini') safeSetItem('genie_geminiApiKey', val);
-      if (settings.provider === 'groq') safeSetItem('genie_groqApiKey', val);
-    }
+      return {
+        ...prev,
+        credentials: nextCreds
+      };
+    });
   };
 
   const handleTestConnection = async () => {
@@ -73,11 +92,18 @@ export default function SettingsModal({
       targetModel = creds.ollamaWeakModel || 'llama3.2:3b';
     }
 
+    const isOllama = currentProvider === 'ollama_strong' || currentProvider === 'ollama_weak' || currentProvider === 'ollama';
+    const hybridGroqKey =
+      isOllama && creds.ollamaStage2Mode === 'hybrid_groq'
+        ? (creds.groqApiKey || safeGetItem('genie_groqApiKey') || '')
+        : '';
+
     const res = await testProviderConnection(
       currentProvider,
       creds.apiKey,
       creds.endpoint,
-      targetModel
+      targetModel,
+      hybridGroqKey
     );
 
     setTestStatus({
@@ -88,26 +114,44 @@ export default function SettingsModal({
   };
 
   const handleVolumeChange = (type, val) => {
-    const num = parseFloat(val);
+    const raw = parseFloat(val);
+    if (!Number.isFinite(raw)) return;
+    const num = Math.max(0, Math.min(1, raw));
     if (type === 'master') {
       audioSynth.setMasterVolume(num);
-      onUpdateSettings({ ...settings, masterVolume: num });
+      safeSetItem('genie_masterVolume', String(num));
+      patchSettings({ masterVolume: num });
     } else if (type === 'sfx') {
       audioSynth.setSfxVolume(num);
-      onUpdateSettings({ ...settings, sfxVolume: num });
+      safeSetItem('genie_sfxVolume', String(num));
+      patchSettings({ sfxVolume: num });
     } else if (type === 'ambient') {
       audioSynth.setAmbientVolume(num);
-      onUpdateSettings({ ...settings, ambientVolume: num });
+      safeSetItem('genie_ambientVolume', String(num));
+      patchSettings({ ambientVolume: num });
     }
   };
 
   const handleMuteToggle = () => {
-    const nextMuted = !settings.isMuted;
-    audioSynth.setMuted(nextMuted);
-    onUpdateSettings({ ...settings, isMuted: nextMuted });
+    patchSettings((prev) => {
+      const nextMuted = !prev.isMuted;
+      audioSynth.setMuted(nextMuted);
+      safeSetItem('genie_isMuted', String(nextMuted));
+      return { ...prev, isMuted: nextMuted };
+    });
   };
 
-  const provider = settings.provider || 'ollama_strong';
+  const handleGravityChange = (val) => {
+    const raw = parseFloat(val);
+    if (!Number.isFinite(raw)) return;
+    const clamped = Math.round(Math.max(-1.0, Math.min(2.5, raw)) * 10) / 10;
+    safeSetItem('genie_gravity', String(clamped));
+    patchSettings({ gravity: clamped });
+  };
+
+  const gravityVal = Number.isFinite(settings.gravity) ? settings.gravity : 1.0;
+
+  const provider = ALLOWED_PROVIDERS.has(settings.provider) ? settings.provider : 'ollama_strong';
   const creds = settings.credentials || {};
   const accent = theme?.chamberColors?.accentHex || '#ffd166';
   const bg = theme?.chamberColors?.bgBottom || '#0f1325';
@@ -166,11 +210,11 @@ export default function SettingsModal({
                 <Cpu className="w-4 h-4" /> LLM DIRECTOR ROUTER
               </span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                ACTIVE: {provider === 'ollama_strong' ? 'OLLAMA STRONG' : provider === 'ollama_weak' ? 'OLLAMA WEAK' : provider === 'groq' ? 'GROQ CLOUD' : provider === 'gemini' ? 'GEMINI 2.5' : provider.toUpperCase()}
+                ACTIVE: {provider === 'ollama_strong' ? 'OLLAMA STRONG' : provider === 'ollama_weak' ? 'OLLAMA WEAK' : provider === 'groq' ? 'GROQ CLOUD' : 'GEMINI 2.5'}
               </span>
             </div>
 
-            {/* Provider Radio Tabs (Replaced Offline Mock with Ollama Strong & Weak) */}
+            {/* Provider Radio Tabs (Ollama Strong & Weak, Groq, Gemini) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {[
                 { id: 'ollama_strong', label: 'Ollama Strong', badge: 'High-IQ' },
@@ -193,6 +237,84 @@ export default function SettingsModal({
                 </button>
               ))}
             </div>
+
+            {/* Dual-Stage Pipeline Toggle for Ollama Strong & Weak */}
+            {(provider === 'ollama_strong' || provider === 'ollama_weak') && (
+              <div className="space-y-2 pt-1 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
+                <div className="flex items-center justify-between">
+                  <span className="text-purple-300 font-bold text-[11px] flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-purple-400" /> STAGE 2 ANIMATION COMPILER MODE
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {(creds.ollamaStage2Mode || 'dual_local') === 'hybrid_groq' ? '~0.3s Animator' : '100% Offline'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5" role="group" aria-label="Ollama Stage 2 Mode">
+                  {[
+                    {
+                      id: 'dual_local',
+                      label: `Dual-Local (${creds.ollamaStrongModel || 'qwen2.5:7b'} + ${creds.ollamaWeakModel || 'llama3.2:3b'})`,
+                      sub: '0 API cost • 100% local sequential'
+                    },
+                    {
+                      id: 'hybrid_groq',
+                      label: `Hybrid (${creds.ollamaStrongModel || 'qwen2.5:7b'} Local + Groq Instant Animator)`,
+                      sub: `llama-3.1-8b-instant online -> ${creds.ollamaWeakModel || 'llama3.2:3b'} offline`
+                    }
+                  ].map((mode) => {
+                    const active = (creds.ollamaStage2Mode || 'dual_local') === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          audioSynth.playButton();
+                          handleCredentialChange('ollamaStage2Mode', mode.id);
+                        }}
+                        className={`px-2.5 py-2 rounded-lg border text-left transition-all flex flex-col gap-0.5 ${
+                          active
+                            ? 'bg-purple-500/20 border-purple-400 text-purple-200 font-bold shadow-md shadow-purple-500/10'
+                            : 'bg-black/40 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                        }`}
+                      >
+                        <span className="text-[11px] leading-tight">{mode.label}</span>
+                        <span className="text-[9px] opacity-80 font-mono">{mode.sub}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(creds.ollamaStage2Mode || 'dual_local') === 'hybrid_groq' && (
+                  <div className="pt-1.5 space-y-1.5 border-t border-slate-800/80">
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="hybrid-groq-api-key" className="text-slate-300 text-[11px]">
+                        Groq API Key (Stage 2 Instant Animator):
+                      </label>
+                      <a
+                        href="https://console.groq.com/keys"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[10px] text-amber-400 underline hover:text-amber-300 flex items-center gap-1"
+                      >
+                        Get Free Key <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Key className="w-4 h-4 text-slate-500 shrink-0" />
+                      <input
+                        id="hybrid-groq-api-key"
+                        type="password"
+                        placeholder="gsk_... (optional: falls back to local llama3.2:3b offline)"
+                        value={creds.groqApiKey ?? safeGetItem('genie_groqApiKey') ?? ''}
+                        onChange={(e) => handleCredentialChange('groqApiKey', e.target.value)}
+                        className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Credential Inputs based on Provider */}
             {provider === 'ollama_strong' && (
@@ -466,37 +588,57 @@ export default function SettingsModal({
             </div>
           </div>
 
-          {/* Persistent Wish Scenario Cache */}
-          <div className="p-3 rounded-xl bg-black/40 border border-slate-800 space-y-2">
+          {/* 2b. Chamber Gravity Controls */}
+          <div className="p-3.5 rounded-xl bg-black/40 border border-slate-800 space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-slate-200 font-bold">
-                <Database className="w-4 h-4 text-emerald-400" />
-                <span>Persistent Wish Cache</span>
-              </div>
-              <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-bold">
-                {cacheStats.count} Cached ({cacheStats.totalHits} Hits)
+              <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                <Gauge className="w-4 h-4" /> CHAMBER GRAVITY
+              </span>
+              <span className="text-[10px] px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-mono font-bold">
+                {gravityVal.toFixed(1)}G
               </span>
             </div>
 
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Every novel wish generated by your Local LLM is stored here with its custom pixel-art sprite and physics choreography. Next time a similar wish is submitted, it executes instantaneously without re-querying the model.
-            </p>
-
-            {cacheStats.count > 0 && (
-              <div className="flex justify-between items-center pt-1">
-                <span className="text-[10px] text-slate-500">
-                  Storage: Local Browser Cache
-                </span>
-                <button
-                  type="button"
-                  onClick={handleClearCache}
-                  className="flex items-center gap-1 px-2 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 hover:text-white text-[10px] font-bold transition-all"
-                >
-                  <Trash2 className="w-3 h-3" />
-                  <span>Clear Cache</span>
-                </button>
+            <div>
+              <input
+                type="range"
+                aria-label="Chamber gravity"
+                min="-1.0"
+                max="2.5"
+                step="0.1"
+                value={gravityVal}
+                onChange={(e) => handleGravityChange(e.target.value)}
+                className="w-full accent-amber-400 cursor-pointer"
+              />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {[
+                  { label: 'Inverted (-0.5G)', value: -0.5 },
+                  { label: 'Zero-G (0.0G)', value: 0.0 },
+                  { label: 'Moon (0.2G)', value: 0.2 },
+                  { label: 'Earth (1.0G)', value: 1.0 },
+                  { label: 'Jupiter (2.2G)', value: 2.2 }
+                ].map((preset) => {
+                  const isActive = Math.abs(gravityVal - preset.value) < 0.05;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        audioSynth.playButton();
+                        handleGravityChange(preset.value);
+                      }}
+                      className={`px-2 py-1 rounded text-[10px] font-mono border transition-colors ${
+                        isActive
+                          ? 'bg-amber-400/20 border-amber-400 text-amber-300 font-bold'
+                          : 'bg-black/50 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </div>
           </div>
         </div>
 

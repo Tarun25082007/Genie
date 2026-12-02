@@ -48,8 +48,5 @@ Write-Host "`n[3/3] Launching Game Sandbox Server..." -ForegroundColor Yellow
 Write-Host "  -> Game URL: http://localhost:3000" -ForegroundColor Cyan
 Write-Host "  -> Press Ctrl+C in this terminal window anytime to stop the server.`n" -ForegroundColor DarkGray
 
-# Open default browser
-Start-Process "http://localhost:3000"
-
-# Start Vite dev server
+# Start Vite dev server (vite.config.js opens http://localhost:3000 once listening)
 npm run dev -- --port 3000

@@ -2,13 +2,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   THEME_SETS,
-  COLOR_PALETTES,
   DEFAULT_CUSTOMIZATION,
   getAvailableThemes,
   saveCustomTheme,
   deleteCustomTheme,
-  drawPixelSprite,
-  PIXEL_SPRITES
+  resolveDefaultGenieCustomization,
+  drawProceduralRelic,
+  RELIC_METADATA
 } from '../data/themes';
 import { audioSynth } from '../engine/audioSynth';
 import {
@@ -19,11 +19,7 @@ import {
   Sparkles,
   Plus,
   Trash2,
-  Wand2,
-  Flame,
-  Shield,
-  Layers,
-  HelpCircle
+  Wand2
 } from 'lucide-react';
 
 export default function ThemeCustomizerModal({
@@ -36,11 +32,13 @@ export default function ThemeCustomizerModal({
   const previewCanvasRef = useRef(null);
   const [themes, setThemes] = useState(() => getAvailableThemes());
   const [isCreatingCustom, setIsCreatingCustom] = useState(false);
+  const [pendingDeleteThemeId, setPendingDeleteThemeId] = useState(null);
+  const [customFormError, setCustomFormError] = useState('');
 
   const activeTheme = themes[currentThemeId] || themes.djinn_classic || THEME_SETS.djinn_classic;
 
   const player = customization?.player || DEFAULT_CUSTOMIZATION.player;
-  const genie = customization?.genie || activeTheme.genieDefaults || DEFAULT_CUSTOMIZATION.genie;
+  const genie = customization?.genie || resolveDefaultGenieCustomization(activeTheme);
 
   // Form state for creating a brand new custom theme
   const [newThemeForm, setNewThemeForm] = useState({
@@ -167,7 +165,7 @@ export default function ThemeCustomizerModal({
 
       // 2. Render Active Relic on Ground
       const relicKey = genie.relic || activeTheme.genieDefaults?.relic || 'MAGIC_LAMP';
-      drawPixelSprite(ctx, relicKey, canvas.width * 0.28 - 14, canvas.height - 40, 28);
+      drawProceduralRelic(ctx, relicKey, canvas.width * 0.28 - 14, canvas.height - 40, 28, genie);
 
       // 3. Render Custom Genie Entity on Left with Archetype Specifics
       const genieX = canvas.width * 0.28;
@@ -421,32 +419,47 @@ export default function ThemeCustomizerModal({
     audioSynth.playButton();
     onUpdateCustomization({
       player: { ...DEFAULT_CUSTOMIZATION.player },
-      genie: { ...activeTheme.genieDefaults }
+      genie: resolveDefaultGenieCustomization(activeTheme)
     });
   };
 
   // Handle saving new custom theme
   const handleCreateCustomThemeSubmit = (e) => {
     e.preventDefault();
-    audioSynth.playChime();
-    const cleanId = (newThemeForm.id.trim() || newThemeForm.name.toLowerCase().replace(/[^a-z0-9]/g, '_')) + '_' + Date.now().toString(36);
+    const trimmedName = (newThemeForm.name || '').trim();
+    const trimmedSubtitle = (newThemeForm.subtitle || '').trim();
+    const trimmedRole = (newThemeForm.role || '').trim() || 'Eternal Entity of the Astral Covenant';
+    const trimmedIntro = (newThemeForm.introDialogue || '').trim();
+    const trimmedVictory = (newThemeForm.victoryDialogue || '').trim();
+    const trimmedPersona = (newThemeForm.personaPrompt || '').trim() || 'Speak with solemn cosmic authority and literal wordplay.';
+
+    if (!trimmedName || !trimmedSubtitle || !trimmedIntro || !trimmedVictory) {
+      setCustomFormError('Realm Name, Subtitle, Introductory Dialogue, and Victory Dialogue cannot be blank.');
+      return;
+    }
+
+    const baseSlug = (newThemeForm.id.trim() || trimmedName.toLowerCase().replace(/[^a-z0-9]/g, '_')).replace(/^_+|_+$/g, '') || 'custom_realm';
+    const cleanId = `${baseSlug}_${Date.now().toString(36)}`;
+    const parsedMaxWishes = Math.max(1, Math.min(5, parseInt(newThemeForm.maxWishes, 10) || 3));
+    const parsedFreq = Math.max(55, Math.min(880, parseInt(newThemeForm.voiceBaseFreq, 10) || 120));
 
     const fullTheme = {
       id: cleanId,
-      name: newThemeForm.name,
-      subtitle: newThemeForm.subtitle,
-      maxWishes: parseInt(newThemeForm.maxWishes, 10) || 3,
-      role: newThemeForm.role,
-      introDialogue: newThemeForm.introDialogue,
-      victoryDialogue: newThemeForm.victoryDialogue,
-      personaPrompt: newThemeForm.personaPrompt,
+      name: trimmedName,
+      subtitle: trimmedSubtitle,
+      maxWishes: parsedMaxWishes,
+      role: trimmedRole,
+      introDialogue: trimmedIntro,
+      victoryDialogue: trimmedVictory,
+      personaPrompt: trimmedPersona,
+      defaultVariant: 'custom_default',
       chamberColors: {
         bgTop: newThemeForm.bgTop,
         bgBottom: newThemeForm.bgBottom,
         brickPrimary: newThemeForm.brickPrimary,
         brickSecondary: newThemeForm.brickSecondary,
         brickMortar: newThemeForm.brickMortar,
-        torchFlame: newThemeForm.torchFlame,
+        torchFlame: newThemeForm.accentHex || newThemeForm.torchFlame,
         accentHex: newThemeForm.accentHex
       },
       genieDefaults: {
@@ -457,51 +470,59 @@ export default function ThemeCustomizerModal({
         eyeColor: newThemeForm.eyeColor,
         relic: newThemeForm.relic,
         auraParticleType: newThemeForm.auraParticleType,
-        voiceBaseFreq: parseInt(newThemeForm.voiceBaseFreq, 10) || 120
+        voiceBaseFreq: parsedFreq
       },
       entityVariants: [
         {
           id: 'custom_default',
-          name: newThemeForm.name,
-          subtitle: `${newThemeForm.subtitle}`,
+          name: trimmedName,
+          subtitle: trimmedSubtitle,
           archetype: newThemeForm.archetype,
-          maxWishes: parseInt(newThemeForm.maxWishes, 10) || 3,
-          role: newThemeForm.role,
-          introDialogue: newThemeForm.introDialogue,
-          victoryDialogue: newThemeForm.victoryDialogue,
+          maxWishes: parsedMaxWishes,
+          role: trimmedRole,
+          introDialogue: trimmedIntro,
+          victoryDialogue: trimmedVictory,
           primaryColor: newThemeForm.primaryColor,
           secondaryColor: newThemeForm.secondaryColor,
           eyeColor: newThemeForm.eyeColor,
           relic: newThemeForm.relic,
           auraParticleType: newThemeForm.auraParticleType,
-          voiceBaseFreq: parseInt(newThemeForm.voiceBaseFreq, 10) || 120
+          voiceBaseFreq: parsedFreq
         }
       ]
     };
 
-    saveCustomTheme(fullTheme);
-    refreshThemes();
+    const saved = saveCustomTheme(fullTheme);
+    if (!saved) {
+      setCustomFormError('Unable to persist custom theme in local storage.');
+      return;
+    }
+
+    audioSynth.playChime();
+    setCustomFormError('');
+    const updatedThemes = getAvailableThemes();
+    setThemes(updatedThemes);
+    const savedTheme = updatedThemes[cleanId] || fullTheme;
     onSelectTheme(cleanId);
     onUpdateCustomization({
       player,
-      genie: { ...fullTheme.genieDefaults }
+      genie: resolveDefaultGenieCustomization(savedTheme)
     });
     setIsCreatingCustom(false);
   };
 
-  const handleDeleteTheme = (themeId, e) => {
+  const handleConfirmDeleteTheme = (themeId, e) => {
     e.stopPropagation();
     audioSynth.playCrunch();
-    if (window.confirm('Are you sure you want to delete this custom theme?')) {
-      deleteCustomTheme(themeId);
-      refreshThemes();
-      if (currentThemeId === themeId) {
-        onSelectTheme('shenron_dragon');
-        onUpdateCustomization({
-          player,
-          genie: { ...THEME_SETS.shenron_dragon.genieDefaults }
-        });
-      }
+    deleteCustomTheme(themeId);
+    refreshThemes();
+    setPendingDeleteThemeId(null);
+    if (currentThemeId === themeId) {
+      onSelectTheme('djinn_classic');
+      onUpdateCustomization({
+        player,
+        genie: resolveDefaultGenieCustomization(THEME_SETS.djinn_classic)
+      });
     }
   };
 
@@ -591,16 +612,14 @@ export default function ThemeCustomizerModal({
                       onSelectTheme(th.id);
                       onUpdateCustomization({
                         player,
-                        genie: { ...th.genieDefaults }
+                        genie: resolveDefaultGenieCustomization(th)
                       });
-                      const themeKey = th.id === 'shenron_dragon' ? 'shenron' : th.id === 'corporate_demon' ? 'demon' : 'djinn';
-                      audioSynth.startAmbientMusic(themeKey);
                     }}
                     className="w-full p-2.5 text-left rounded-xl"
                   >
                     <div className="flex items-center justify-between mb-1 pr-6">
                       <span className="font-pixel text-[11px] font-bold text-slate-100 truncate">
-                        {th.name.split(':')[0]}
+                        {th.name.includes(':') ? th.name.split(':')[0] : th.name}
                       </span>
                       {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                     </div>
@@ -611,7 +630,7 @@ export default function ThemeCustomizerModal({
                       }}
                     />
                     <span className="text-[10px] text-slate-300 font-pixel block truncate font-bold">
-                      {th.name.includes(':') ? th.name.split(':')[1]?.trim() : th.name}
+                      {th.name.includes(':') ? th.name.split(':')[1]?.trim() : (th.role || 'Custom Realm')}
                     </span>
                     <span className="text-[9px] text-slate-400 font-pixel block">
                       {th.maxWishes} Wishes Max {isCustom && '• [Custom]'}
@@ -619,15 +638,46 @@ export default function ThemeCustomizerModal({
                   </button>
 
                   {isCustom && (
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteTheme(th.id, e)}
-                      aria-label={`Delete custom theme ${th.name}`}
-                      title="Delete Custom Theme"
-                      className="absolute top-2 right-2 p-1 hover:text-rose-400 text-slate-500 rounded transition-colors"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
+                    pendingDeleteThemeId === th.id ? (
+                      <div
+                        role="group"
+                        aria-label={`Confirm delete custom theme ${th.name}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute top-1.5 right-1.5 flex items-center gap-1 bg-black/90 border border-rose-500/50 rounded px-1.5 py-0.5 z-10"
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => handleConfirmDeleteTheme(th.id, e)}
+                          className="text-[9px] font-bold text-rose-400 hover:text-rose-200"
+                        >
+                          DEL
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDeleteThemeId(null);
+                          }}
+                          className="text-[9px] text-slate-400 hover:text-white"
+                        >
+                          ESC
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          audioSynth.playButton();
+                          setPendingDeleteThemeId(th.id);
+                        }}
+                        aria-label={`Delete custom theme ${th.name}`}
+                        title="Delete Custom Theme"
+                        className="absolute top-2 right-2 p-1 hover:text-rose-400 text-slate-500 rounded transition-colors"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )
                   )}
                 </div>
               );
@@ -694,6 +744,7 @@ export default function ThemeCustomizerModal({
         {/* 3. Custom Theme Creator Builder Panel */}
         {isCreatingCustom && (
           <form
+            noValidate
             onSubmit={handleCreateCustomThemeSubmit}
             className="mb-4 p-4 rounded-xl bg-black/70 border-2 border-indigo-500/60 space-y-3 animate-in fade-in duration-200"
           >
@@ -775,21 +826,11 @@ export default function ThemeCustomizerModal({
                   onChange={(e) => setNewThemeForm({ ...newThemeForm, relic: e.target.value })}
                   className="w-full bg-black/80 border border-slate-700 rounded px-2 py-1 text-slate-100"
                 >
-                  <option value="NAMEK_DRAGON_BALL">Namek Dragon Ball (Porunga)</option>
-                  <option value="DRAGON_BALL">Earth Dragon Ball (Shenron)</option>
-                  <option value="SUPER_DRAGON_BALL">Super Dragon Ball (Golden)</option>
-                  <option value="CRACKED_DRAGON_BALL">Cracked Shadow Ball</option>
-                  <option value="MAGIC_LAMP">Mesopotamian Magic Lamp</option>
-                  <option value="FLAME_URN">Flame Urn (Ifrit)</option>
-                  <option value="ABYSSAL_PEARL">Abyssal Pearl (Marid)</option>
-                  <option value="DESERT_AMULET">Desert Amulet (Jann)</option>
-                  <option value="BLOOD_CONTRACT">Blood Contract (Malphas)</option>
-                  <option value="GOLDEN_PENTACLE">Golden Pentacle (Mammon)</option>
-                  <option value="DEMON_TALISMAN">Demon Talisman (Baphomet)</option>
-                  <option value="FORBIDDEN_TOME">Forbidden Tome (Leviathan)</option>
-                  <option value="ANVIL">Iron Anvil</option>
-                  <option value="GOLD_BAR">Gold Bullion Bar</option>
-                  <option value="TEA_CUP">Tea Cup</option>
+                  {Object.values(RELIC_METADATA).map((meta) => (
+                    <option key={meta.id} value={meta.id}>
+                      {meta.label}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -829,6 +870,78 @@ export default function ThemeCustomizerModal({
                 />
               </div>
 
+              <div>
+                <label className="text-slate-300 block mb-1">Eye Glow Color:</label>
+                <input
+                  type="color"
+                  value={newThemeForm.eyeColor}
+                  onChange={(e) => setNewThemeForm({ ...newThemeForm, eyeColor: e.target.value })}
+                  className="w-full h-8 rounded border border-slate-700 bg-transparent cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <label className="text-slate-300 block mb-1">Chamber Accent Hex:</label>
+                <input
+                  type="color"
+                  value={newThemeForm.accentHex}
+                  onChange={(e) => setNewThemeForm({ ...newThemeForm, accentHex: e.target.value, torchFlame: e.target.value })}
+                  className="w-full h-8 rounded border border-slate-700 bg-transparent cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <label className="text-slate-300 block mb-1">Chamber Top BG:</label>
+                <input
+                  type="color"
+                  value={newThemeForm.bgTop}
+                  onChange={(e) => setNewThemeForm({ ...newThemeForm, bgTop: e.target.value })}
+                  className="w-full h-8 rounded border border-slate-700 bg-transparent cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <label className="text-slate-300 block mb-1">Chamber Bottom BG:</label>
+                <input
+                  type="color"
+                  value={newThemeForm.bgBottom}
+                  onChange={(e) => setNewThemeForm({ ...newThemeForm, bgBottom: e.target.value })}
+                  className="w-full h-8 rounded border border-slate-700 bg-transparent cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <label className="text-slate-300 block mb-1">Wall / Brick Primary:</label>
+                <input
+                  type="color"
+                  value={newThemeForm.brickPrimary}
+                  onChange={(e) => setNewThemeForm({ ...newThemeForm, brickPrimary: e.target.value })}
+                  className="w-full h-8 rounded border border-slate-700 bg-transparent cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <label className="text-slate-300 block mb-1">Entity Role / Title:</label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={newThemeForm.role}
+                  onChange={(e) => setNewThemeForm({ ...newThemeForm, role: e.target.value })}
+                  className="w-full bg-black/80 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-slate-300 block mb-1">Director AI Persona Prompt:</label>
+                <input
+                  type="text"
+                  maxLength={240}
+                  value={newThemeForm.personaPrompt}
+                  onChange={(e) => setNewThemeForm({ ...newThemeForm, personaPrompt: e.target.value })}
+                  className="w-full bg-black/80 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                />
+              </div>
+
               <div className="sm:col-span-2">
                 <label className="text-slate-300 block mb-1">Introductory Dialogue:</label>
                 <input
@@ -851,6 +964,12 @@ export default function ThemeCustomizerModal({
                 />
               </div>
             </div>
+
+            {customFormError && (
+              <p role="alert" className="text-[11px] font-pixel text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded px-2.5 py-1.5">
+                {customFormError}
+              </p>
+            )}
 
             <div className="flex justify-end pt-2">
               <button
@@ -891,8 +1010,17 @@ export default function ThemeCustomizerModal({
               <span className="text-slate-300">Name:</span>
               <input
                 type="text"
+                maxLength={32}
                 value={player.name}
                 onChange={(e) => handlePlayerChange('name', e.target.value)}
+                onBlur={(e) => {
+                  const trimmed = e.target.value.trim();
+                  if (!trimmed) {
+                    handlePlayerChange('name', 'Mortal');
+                  } else if (trimmed !== e.target.value) {
+                    handlePlayerChange('name', trimmed);
+                  }
+                }}
                 className="bg-black/60 border border-slate-700 rounded px-2 py-0.5 text-slate-200 text-xs w-32"
               />
             </div>
@@ -983,18 +1111,11 @@ export default function ThemeCustomizerModal({
                 onChange={(e) => handleGenieChange('relic', e.target.value)}
                 className="bg-black/70 border border-slate-700 rounded px-2 py-1 text-slate-200 text-[10px]"
               >
-                <option value="DRAGON_BALL">Earth Dragon Ball</option>
-                <option value="NAMEK_DRAGON_BALL">Namek Dragon Ball</option>
-                <option value="SUPER_DRAGON_BALL">Super Dragon Ball</option>
-                <option value="CRACKED_DRAGON_BALL">Cracked Ball</option>
-                <option value="MAGIC_LAMP">Magic Lamp</option>
-                <option value="FLAME_URN">Flame Urn</option>
-                <option value="ABYSSAL_PEARL">Abyssal Pearl</option>
-                <option value="DESERT_AMULET">Desert Amulet</option>
-                <option value="BLOOD_CONTRACT">Blood Contract</option>
-                <option value="GOLDEN_PENTACLE">Golden Pentacle</option>
-                <option value="DEMON_TALISMAN">Demon Talisman</option>
-                <option value="FORBIDDEN_TOME">Forbidden Tome</option>
+                {Object.values(RELIC_METADATA).map((meta) => (
+                  <option key={meta.id} value={meta.id}>
+                    {meta.label}
+                  </option>
+                ))}
               </select>
             </div>
 

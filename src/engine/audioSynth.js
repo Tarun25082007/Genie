@@ -13,6 +13,7 @@ export class AudioSynth {
     this.ambientVolume = 0.3;
 
     this.ambientInterval = null;
+    this.pendingTimeouts = new Set();
     this.currentThemeId = 'djinn';
   }
 
@@ -21,42 +22,69 @@ export class AudioSynth {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
 
-    this.ctx = new AudioCtx();
-    this.masterGain = this.ctx.createGain();
-    this.sfxGain = this.ctx.createGain();
-    this.ambientGain = this.ctx.createGain();
+    try {
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.sfxGain = this.ctx.createGain();
+      this.ambientGain = this.ctx.createGain();
 
-    this.sfxGain.connect(this.masterGain);
-    this.ambientGain.connect(this.masterGain);
-    this.masterGain.connect(this.ctx.destination);
+      this.sfxGain.connect(this.masterGain);
+      this.ambientGain.connect(this.masterGain);
+      this.masterGain.connect(this.ctx.destination);
 
-    this.updateVolumes();
+      this.updateVolumes();
+    } catch {
+      this.ctx = null;
+      this.masterGain = null;
+      this.sfxGain = null;
+      this.ambientGain = null;
+    }
   }
 
   unlock() {
     this.init();
     if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      try {
+        const res = this.ctx.resume();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      } catch {
+        // Ignore resume errors prior to user gesture
+      }
+    }
+  }
+
+  clearPendingAudio() {
+    if (this.pendingTimeouts && this.pendingTimeouts.size > 0) {
+      this.pendingTimeouts.forEach((timerId) => clearTimeout(timerId));
+      this.pendingTimeouts.clear();
     }
   }
 
   setMasterVolume(val) {
-    this.masterVolume = Math.max(0, Math.min(1, val));
+    const clean = Number.isFinite(Number(val)) ? Number(val) : this.masterVolume;
+    this.masterVolume = Math.max(0, Math.min(1, clean));
     this.updateVolumes();
   }
 
   setSfxVolume(val) {
-    this.sfxVolume = Math.max(0, Math.min(1, val));
+    const clean = Number.isFinite(Number(val)) ? Number(val) : this.sfxVolume;
+    this.sfxVolume = Math.max(0, Math.min(1, clean));
     this.updateVolumes();
   }
 
   setAmbientVolume(val) {
-    this.ambientVolume = Math.max(0, Math.min(1, val));
+    const clean = Number.isFinite(Number(val)) ? Number(val) : this.ambientVolume;
+    this.ambientVolume = Math.max(0, Math.min(1, clean));
     this.updateVolumes();
   }
 
   setMuted(muted) {
-    this.isMuted = muted;
+    this.isMuted = Boolean(muted);
+    if (this.isMuted) {
+      this.clearPendingAudio();
+    }
     this.updateVolumes();
   }
 
@@ -82,14 +110,18 @@ export class AudioSynth {
 
   // 1. Voice Blips: square wave oscillator at baseFreq * (1 + ((charIndex % 5) * 0.06)), duration 45ms, exponential decay
   playVoiceBlip(baseFreq = 135, charIndex = 0) {
+    if (!this.ctx && typeof navigator !== 'undefined' && navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+      return;
+    }
     this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.ctx || this.ctx.state === 'suspended' || this.isMuted) return;
     const now = this.ctx.currentTime;
 
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
 
-    const freq = baseFreq * (1 + ((charIndex % 5) * 0.06));
+    const cleanBase = Math.max(40, Math.min(4000, Number.isFinite(Number(baseFreq)) ? Number(baseFreq) : 135));
+    const freq = cleanBase * (1 + ((charIndex % 5) * 0.06));
     osc.type = 'square';
     osc.frequency.setValueAtTime(freq, now);
 
@@ -260,18 +292,20 @@ export class AudioSynth {
     this.unlock();
     if (!this.ctx || this.isMuted) return;
 
+    const cleanBase = Math.max(40, Math.min(2000, Number.isFinite(Number(baseFreq)) ? Number(baseFreq) : 130));
     const intervals = [1.0, 0.92, 0.84, 0.74, 0.65];
     intervals.forEach((ratio, idx) => {
       const delay = idx * 0.13;
-      setTimeout(() => {
-        if (!this.ctx) return;
+      const timerId = setTimeout(() => {
+        this.pendingTimeouts.delete(timerId);
+        if (!this.ctx || this.isMuted || this.ctx.state === 'suspended') return;
         const now = this.ctx.currentTime;
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         const filter = this.ctx.createBiquadFilter();
 
         osc.type = 'sawtooth';
-        const f = baseFreq * ratio;
+        const f = cleanBase * ratio;
         osc.frequency.setValueAtTime(f, now);
         osc.frequency.exponentialRampToValueAtTime(f * 0.85, now + 0.11);
 
@@ -289,6 +323,7 @@ export class AudioSynth {
         osc.start(now);
         osc.stop(now + 0.12);
       }, delay * 1000);
+      this.pendingTimeouts.add(timerId);
     });
   }
 
@@ -721,11 +756,12 @@ export class AudioSynth {
       const gain = this.ctx.createGain();
       const filter = this.ctx.createBiquadFilter();
 
-      osc.type = this.currentThemeId === 'demon' ? 'sawtooth' : 'sine';
+      const isDemon = this.currentThemeId === 'demon' || this.currentThemeId === 'corporate_demon';
+      osc.type = isDemon ? 'sawtooth' : 'sine';
       osc.frequency.setValueAtTime(actualFreq, now);
 
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(this.currentThemeId === 'demon' ? 400 : 850, now);
+      filter.frequency.setValueAtTime(isDemon ? 400 : 850, now);
 
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.linearRampToValueAtTime(0.07, now + 0.3);
@@ -741,6 +777,7 @@ export class AudioSynth {
   }
 
   stopAmbientMusic() {
+    this.clearPendingAudio();
     if (this.ambientInterval) {
       clearInterval(this.ambientInterval);
       this.ambientInterval = null;

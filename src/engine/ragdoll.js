@@ -3,6 +3,7 @@ import Matter from 'matter-js';
 import { audioSynth } from './audioSynth.js';
 import { CELL_TYPES } from './cellularAutomata.js';
 import { vfxSystem } from './vfxSystem.js';
+import { random } from '../utils/prng.js';
 
 const { Bodies, Body, Constraint, Composite } = Matter;
 
@@ -27,6 +28,14 @@ export class PlayerRagdoll {
     this.stumps = [];
     this.meatChunks = [];
     this.partTints = {};
+    this.partScales = {
+      head: { x: 1, y: 1 },
+      torso: { x: 1, y: 1 },
+      leftArm: { x: 1, y: 1 },
+      rightArm: { x: 1, y: 1 },
+      leftLeg: { x: 1, y: 1 },
+      rightLeg: { x: 1, y: 1 }
+    };
     this.acidCorrosion = {
       head: 0,
       torso: 0,
@@ -40,12 +49,13 @@ export class PlayerRagdoll {
     this.maxHealth = 100;
     this.sanity = 100;
     this.sanityStage = 'SANE'; // 'SANE' | 'NERVOUS' | 'PARANOID' | 'INSANE'
-    this.state = 'CALM'; // 'CALM' | 'PANIC' | 'SQUASHED' | 'BURNING' | 'FROZEN' | 'STRETCHED'
+    this.state = 'CALM'; // 'CALM' | 'PANIC' | 'SQUASHED' | 'BURNING' | 'FROZEN' | 'STRETCHED' | 'PETRIFIED' | 'LEVITATING'
+    this.levitateTimerMs = 0;
 
     // Terraria & Stardew Valley expressive life properties
     this.spawnImmunityFrames = 90; // Immunity window on resurrection so joints settle smoothly
     this.hurtFlashFrames = 0;
-    this.breathCycle = Math.random() * Math.PI * 2;
+    this.breathCycle = random() * Math.PI * 2;
     this.breathScale = 1.0;
     this.isLookingUp = false;
     this.hasAlerted = false;
@@ -60,26 +70,119 @@ export class PlayerRagdoll {
   setRagdollState(newState, synth = audioSynth) {
     this.state = newState;
     if (newState === 'SQUASHED') {
-      synth.playSplat();
+      synth?.playSplat?.();
     } else if (newState === 'FROZEN') {
-      synth.playFreeze();
+      synth?.playFreeze?.();
       Object.keys(this.parts).forEach((k) => {
         this.partTints[k] = '#a5f3fc';
       });
     } else if (newState === 'BURNING') {
-      synth.playLaser();
+      synth?.playLaser?.();
       Object.keys(this.parts).forEach((k) => {
         this.partTints[k] = '#f97316';
       });
     } else if (newState === 'STRETCHED') {
-      synth.playBoing();
+      synth?.playBoing?.();
       Object.values(this.constraints).forEach((c) => {
-        if (c) c.length = 18;
+        if (c) c.length = 22;
       });
+    } else if (newState === 'PETRIFIED') {
+      synth?.playThud?.(1.4);
+      Object.keys(this.parts).forEach((k) => {
+        const b = this.parts[k];
+        this.partTints[k] = (k === 'head' || k === 'torso') ? '#94a3b8' : '#64748b';
+        if (b) {
+          Body.setDensity(b, 0.022);
+          b.friction = 0.95;
+        }
+      });
+      Object.values(this.constraints).forEach((c) => {
+        if (c) {
+          c.stiffness = 0.98;
+          c.damping = 0.45;
+        }
+      });
+    } else if (newState === 'LEVITATING') {
+      synth?.playChime?.();
     }
   }
 
+  applyStateCommand(params = {}, caEngine = null, synth = audioSynth) {
+    const raw = String(params.state || 'MANIC_PANIC').toUpperCase();
+    const nonLethal = Boolean(params.nonLethal);
+    const hx = this.parts.torso?.position?.x || this.parts.head?.position?.x || 480;
+    const hy = this.parts.head?.position?.y || this.parts.torso?.position?.y || 400;
+
+    if (raw === 'BURN' || raw === 'BURNING') {
+      this.burn(synth);
+      vfxSystem.spawnFloatingText(hx, hy - 28, 'IGNITED!', '#f97316', 16);
+      if (caEngine) caEngine.spawnCircle(hx, hy, 22, CELL_TYPES.FIRE, 24);
+      return this.state;
+    }
+
+    if (raw === 'FREEZE' || raw === 'FROZEN') {
+      this.freeze(synth);
+      Object.values(this.parts).forEach((p) => {
+        if (p) Body.setAngularVelocity(p, 0);
+      });
+      vfxSystem.spawnFloatingText(hx, hy - 28, 'FROZEN!', '#67e8f9', 16);
+      if (caEngine) caEngine.spawnCircle(hx, hy + 10, 26, CELL_TYPES.ICE, 32);
+      return this.state;
+    }
+
+    if (raw === 'STRETCH' || raw === 'STRETCHED') {
+      this.stretch(synth);
+      if (this.parts.torso) {
+        this.mutatePart({ part: 'torso', scale_x: 0.78, scale_y: 1.35, explode_if_scale_above: 999 }, caEngine, synth);
+      }
+      vfxSystem.spawnFloatingText(hx, hy - 28, 'STRETCHED!', '#a855f7', 16);
+      return this.state;
+    }
+
+    if (raw === 'SQUASH' || raw === 'SQUASHED') {
+      if (nonLethal) {
+        this.setRagdollState('SQUASHED', synth);
+        this.hurtFlashFrames = 6;
+        vfxSystem.spawnFloatingText(hx, hy - 18, 'PANCAKED!', '#f59e0b', 18);
+      } else {
+        this.squash(caEngine, synth);
+      }
+      return this.state;
+    }
+
+    if (raw === 'PETRIFY_STONE' || raw === 'PETRIFIED') {
+      this.setRagdollState('PETRIFIED', synth);
+      vfxSystem.spawnFloatingText(hx, hy - 28, 'PETRIFIED!', '#cbd5e1', 17);
+      if (caEngine) caEngine.spawnCircle(hx, hy + 12, 24, CELL_TYPES.SPARK, 18);
+      return this.state;
+    }
+
+    if (raw === 'LEVITATE' || raw === 'LEVITATING') {
+      this.levitateTimerMs = Math.max(500, Math.min(4500, Number(params.duration_ms) || 2800));
+      this.setRagdollState('LEVITATING', synth);
+      Object.values(this.parts).forEach((p) => {
+        if (p) Body.setVelocity(p, { x: p.velocity.x * 0.5, y: -2.2 });
+      });
+      vfxSystem.spawnFloatingText(hx, hy - 32, 'LEVITATING!', '#c084fc', 16);
+      return this.state;
+    }
+
+    if (raw === 'MANIC_PANIC' || raw === 'PANIC') {
+      this.state = 'PANIC';
+      this.sanity = Math.min(this.sanity, 18);
+      this.sanityStage = 'INSANE';
+      vfxSystem.spawnEmote(hx, hy, 'INSANITY');
+      vfxSystem.spawnFloatingText(hx, hy - 30, 'MANIC PANIC!', '#d946ef', 17);
+      synth?.playInsaneLaugh?.();
+      synth?.playHeartbeat?.();
+      return this.state;
+    }
+
+    return this.state;
+  }
+
   squash(caEngine = null, synth = audioSynth) {
+    if (this.isDead) return;
     this.setRagdollState('SQUASHED', synth);
     this.hurtFlashFrames = 8;
     this.isDead = true;
@@ -112,7 +215,7 @@ export class PlayerRagdoll {
   // =========================================================================
   // RESURRECTION & HEALING
   // =========================================================================
-  resurrect(x = 480, y = 440, custom = null) {
+  resurrect(x = 480, y = 440, custom = null, { silent = false } = {}) {
     // 1. Remove all remnants of previous body & gibs from physics world
     Object.values(this.parts).forEach((p) => {
       if (p) Composite.remove(this.world, p);
@@ -130,6 +233,14 @@ export class PlayerRagdoll {
     this.stumps = [];
     this.meatChunks = [];
     this.partTints = {};
+    this.partScales = {
+      head: { x: 1, y: 1 },
+      torso: { x: 1, y: 1 },
+      leftArm: { x: 1, y: 1 },
+      rightArm: { x: 1, y: 1 },
+      leftLeg: { x: 1, y: 1 },
+      rightLeg: { x: 1, y: 1 }
+    };
     this.acidCorrosion = { head: 0, torso: 0, leftArm: 0, rightArm: 0, leftLeg: 0, rightLeg: 0 };
     this.isDead = false;
     this.health = 100;
@@ -137,6 +248,7 @@ export class PlayerRagdoll {
     this.sanity = 100;
     this.sanityStage = 'SANE';
     this.state = 'CALM';
+    this.levitateTimerMs = 0;
     this.hurtFlashFrames = 0;
     this.isLookingUp = false;
     this.hasAlerted = false;
@@ -160,8 +272,10 @@ export class PlayerRagdoll {
     this.initRagdoll(x, y);
 
     // 4. Divine Resurrection Golden Chime & Aura Burst
-    vfxSystem.spawnResurrectionAura(x, y - 10);
-    audioSynth.playResurrectionChime();
+    if (!silent) {
+      vfxSystem.spawnResurrectionAura(x, y - 10);
+      audioSynth.playResurrectionChime();
+    }
   }
 
   // =========================================================================
@@ -185,20 +299,20 @@ export class PlayerRagdoll {
       if (this.sanityStage === 'NERVOUS') {
         vfxSystem.spawnEmote(hx, hy, 'SWEAT');
         const phrases = ["Wait... what?", "Is it safe?", "What's happening?"];
-        vfxSystem.spawnFloatingText(hx, hy - 25, phrases[Math.floor(Math.random() * phrases.length)], '#38bdf8', 13);
+        vfxSystem.spawnFloatingText(hx, hy - 25, phrases[Math.floor(random() * phrases.length)], '#38bdf8', 13);
       } else if (this.sanityStage === 'PARANOID') {
         this.state = 'PANIC';
         vfxSystem.spawnEmote(hx, hy, 'ALERT');
         audioSynth.playHeartbeat();
         const phrases = ["CANCEL THE WISH!", "WHAT IS THAT?!", "NO NO NO!"];
-        vfxSystem.spawnFloatingText(hx, hy - 25, phrases[Math.floor(Math.random() * phrases.length)], '#f97316', 15);
+        vfxSystem.spawnFloatingText(hx, hy - 25, phrases[Math.floor(random() * phrases.length)], '#f97316', 15);
       } else if (this.sanityStage === 'INSANE') {
         this.state = 'PANIC';
         vfxSystem.spawnEmote(hx, hy, 'INSANITY');
         audioSynth.playInsaneLaugh();
         audioSynth.playHeartbeat();
         const phrases = ["HE HE HE...", "THE EYES ARE WATCHING!", "I CAN'T LOOK AWAY!"];
-        vfxSystem.spawnFloatingText(hx, hy - 25, phrases[Math.floor(Math.random() * phrases.length)], '#c084fc', 16);
+        vfxSystem.spawnFloatingText(hx, hy - 25, phrases[Math.floor(random() * phrases.length)], '#c084fc', 16);
       }
     }
   }
@@ -225,7 +339,7 @@ export class PlayerRagdoll {
     const hy = this.parts.torso?.position?.y || 440;
 
     vfxSystem.spawnFloatingText(hx, hy - 20, `-${amount}`, '#ef233c', 18);
-    synth.playBoneCrunch();
+    synth?.playBoneCrunch?.();
 
     // Damage also deteriorates sanity
     this.reduceSanity(amount * 0.5);
@@ -236,13 +350,13 @@ export class PlayerRagdoll {
       this.state = 'SQUASHED';
       vfxSystem.spawnSoul(hx, hy);
       vfxSystem.spawnFloatingText(hx, hy - 40, 'R.I.P.', '#fef08a', 20);
-      synth.playGoreCrunch();
-      synth.playBloodSpray();
+      synth?.playGoreCrunch?.();
+      synth?.playBloodSpray?.();
 
       // Dismember neck and limb on fatal trauma
       this.severJoint('neck', caEngine, synth);
-      if (Math.random() < 0.6) this.severJoint('leftShoulder', caEngine, synth);
-      if (Math.random() < 0.6) this.severJoint('rightShoulder', caEngine, synth);
+      if (random() < 0.6) this.severJoint('leftShoulder', caEngine, synth);
+      if (random() < 0.6) this.severJoint('rightShoulder', caEngine, synth);
     }
   }
 
@@ -368,8 +482,8 @@ export class PlayerRagdoll {
     Composite.add(this.world, Object.values(this.constraints));
   }
 
-  // Active procedural upright standing balance controller
-  // Keeps human standing firmly on two feet like a living character
+  // Active procedural upright standing balance & Terraria / Stardew expressive posture controller
+  // Keeps human standing firmly on two feet while driving walk stride & panic arm flailing
   updatePosture() {
     if (this.isDead || !this.constraints.neck || this.constraints.neck.isBroken) return;
 
@@ -377,7 +491,12 @@ export class PlayerRagdoll {
     const head = this.parts.head;
     const leftLeg = this.parts.leftLeg;
     const rightLeg = this.parts.rightLeg;
+    const leftArm = this.parts.leftArm;
+    const rightArm = this.parts.rightArm;
     if (!torso || !head) return;
+
+    const isRigidState = this.state === 'FROZEN' || this.state === 'PETRIFIED';
+    const angleDiff = (cur, target) => Math.atan2(Math.sin(cur - target), Math.cos(cur - target));
 
     const legsIntact =
       leftLeg &&
@@ -386,11 +505,11 @@ export class PlayerRagdoll {
       !this.constraints.rightHip?.isBroken;
 
     const legsOnFloor =
-      legsIntact && (leftLeg.position.y > this.startY + 26 || rightLeg.position.y > this.startY + 26);
+      legsIntact && (leftLeg.position.y >= this.startY + 26 || rightLeg.position.y >= this.startY + 26);
 
     // 1. Upright torso & head balance torque (gently scaled so it never explodes)
-    torso.torque = -torso.angle * 0.08;
-    head.torque = -head.angle * 0.06;
+    torso.torque -= torso.angle * 0.08;
+    head.torque -= head.angle * 0.06;
 
     // 2. Active vertical standing spring (ONLY when legs are intact and resting near the floor)
     // Matter.js gravity force per unit mass is ~0.001 at 1G; clamp strictly so ragdoll never rockets upward
@@ -403,36 +522,70 @@ export class PlayerRagdoll {
       Body.applyForce(torso, torso.position, { x: 0, y: clampedLift * (torso.mass || 4.9) });
     }
 
-    // 3. Legs posture & horizontal stance stabilization
-    if (legsIntact) {
-      leftLeg.torque = -leftLeg.angle * 0.05;
-      rightLeg.torque = -rightLeg.angle * 0.05;
+    // 3. Terraria / Stardew Valley Expressive Limb Animation (Walk Stride & Panic Arm Flail)
+    const walkPhase = (this.breathCycle || 0) * 3.2;
+    const horizSpeed = Math.abs(torso.velocity.x);
 
-      // Keep feet planted horizontally under hips when on the floor
-      if (leftLeg.position.y > this.startY + 30) {
-        Body.setVelocity(leftLeg, { x: leftLeg.velocity.x * 0.85, y: leftLeg.velocity.y });
+    if (legsIntact) {
+      // If moving laterally or panicking, animate alternating leg stride with enough torque to overcome floor friction
+      const isStriding = !isRigidState && (horizSpeed > 0.6 || this.state === 'PANIC');
+      const strideAngle = isStriding ? Math.sin(walkPhase) * 0.38 : 0;
+      const legGain = isStriding ? 0.22 : 0.05;
+      leftLeg.torque -= angleDiff(leftLeg.angle, strideAngle) * legGain;
+      rightLeg.torque -= angleDiff(rightLeg.angle, -strideAngle) * legGain;
+
+      // Keep feet planted horizontally under hips only when standing idle (do not brake mid-stride)
+      if (!isStriding) {
+        if (leftLeg.position.y >= this.startY + 30) {
+          Body.setVelocity(leftLeg, { x: leftLeg.velocity.x * 0.85, y: leftLeg.velocity.y });
+        }
+        if (rightLeg.position.y >= this.startY + 30) {
+          Body.setVelocity(rightLeg, { x: rightLeg.velocity.x * 0.85, y: rightLeg.velocity.y });
+        }
       }
-      if (rightLeg.position.y > this.startY + 30) {
-        Body.setVelocity(rightLeg, { x: rightLeg.velocity.x * 0.85, y: rightLeg.velocity.y });
+    }
+
+    // Arm flailing overhead when panicked, looking up at danger, or insane (Matter.js Y-down: +leftArm / -rightArm raises outward upward)
+    const isPanicking =
+      !isRigidState &&
+      (this.isLookingUp || this.state === 'PANIC' || this.sanityStage === 'PARANOID' || this.sanityStage === 'INSANE');
+    if (isPanicking) {
+      const flailWave = Math.sin(walkPhase * 2.4) * 0.55;
+      if (leftArm && !this.constraints.leftShoulder?.isBroken) {
+        leftArm.torque -= angleDiff(leftArm.angle, 2.3 + flailWave) * 0.045;
+      }
+      if (rightArm && !this.constraints.rightShoulder?.isBroken) {
+        rightArm.torque -= angleDiff(rightArm.angle, -2.3 - flailWave) * 0.045;
+      }
+    } else if (!isRigidState) {
+      // Subtle relaxed arm swing at idle
+      const idleSwing = Math.sin(this.breathCycle || 0) * 0.08;
+      if (leftArm && !this.constraints.leftShoulder?.isBroken) {
+        leftArm.torque -= angleDiff(leftArm.angle, idleSwing) * 0.03;
+      }
+      if (rightArm && !this.constraints.rightShoulder?.isBroken) {
+        rightArm.torque -= angleDiff(rightArm.angle, -idleSwing) * 0.03;
       }
     }
 
     // 4. Subtle idle breath sway when sane, manic twitches when insane
-    if (this.sanityStage === 'SANE') {
-      const idleSway = Math.sin(this.breathCycle) * 0.00015;
-      Body.applyForce(torso, torso.position, { x: idleSway, y: 0 });
-    } else if (this.sanityStage === 'INSANE') {
-      if (Math.random() < 0.28) {
-        Body.applyForce(torso, torso.position, {
-          x: (Math.random() - 0.5) * 0.0015,
-          y: Math.random() * 0.0006
-        });
+    if (!isRigidState) {
+      if (this.sanityStage === 'SANE') {
+        const idleSway = Math.sin(this.breathCycle || 0) * 0.00015;
+        Body.applyForce(torso, torso.position, { x: idleSway, y: 0 });
+      } else if (this.sanityStage === 'INSANE') {
+        if (random() < 0.28) {
+          Body.applyForce(torso, torso.position, {
+            x: (random() - 0.5) * 0.0015,
+            y: -random() * 0.0006
+          });
+        }
       }
     }
   }
 
   // Automatic Force/Stress Joint Severing (Protected against premature death)
-  checkJointStress(caEngine = null, synth = audioSynth) {
+  checkJointStress(caEngine = null, synth = audioSynth, isHarmless = false) {
     this.updatePosture();
 
     // Spawn immunity: no breaking during initial physics settling
@@ -470,8 +623,8 @@ export class PlayerRagdoll {
       );
 
       const maxStretch = c.maxStretch || 75;
-      // Joint breaking only triggers under extreme impact or tearing trauma
-      if ((dist > maxStretch && vRel > 25) || vRel > 65) {
+      // Joint breaking only triggers under extreme impact or tearing trauma (never when harmless)
+      if (!isHarmless && ((dist > maxStretch && vRel > 25) || vRel > 65)) {
         this.severJoint(jointName, caEngine, synth);
       }
     });
@@ -512,16 +665,18 @@ export class PlayerRagdoll {
 
       const bodyA = c.bodyA || this.parts.torso;
       const offset = c.pointA;
+      const hasCaEmitter = Boolean(caEngine && typeof caEngine.addEmitter === 'function');
 
       // Register local stump for persistent rendering and spurts
       this.stumps.push({
         parentBody: bodyA,
         offset,
-        bloodTicks: 160
+        bloodTicks: 160,
+        hasCaEmitter
       });
 
       // Register continuous blood emitter in Cellular Automata Engine locked to moving stump coords
-      if (caEngine && typeof caEngine.addEmitter === 'function') {
+      if (hasCaEmitter) {
         caEngine.addEmitter({
           getPosition: () => {
             const cos = Math.cos(bodyA.angle);
@@ -545,9 +700,12 @@ export class PlayerRagdoll {
       vfxSystem.triggerHitStop(2);
 
       if (targetJoint === 'neck') {
+        const wasDead = this.isDead;
         this.isDead = true;
-        vfxSystem.spawnSoul(bodyA.position.x, bodyA.position.y);
-        vfxSystem.spawnFloatingText(bodyA.position.x, bodyA.position.y - 30, '-999,999', '#ef233c', 18);
+        if (!wasDead) {
+          vfxSystem.spawnSoul(bodyA.position.x, bodyA.position.y);
+          vfxSystem.spawnFloatingText(bodyA.position.x, bodyA.position.y - 30, '-999,999', '#ef233c', 18);
+        }
       }
     }
   }
@@ -559,12 +717,17 @@ export class PlayerRagdoll {
 
   // APPLY_FORCE Atomic Verb
   applyForceToPart(target, fx, fy) {
+    const rawFx = Number(fx);
+    const rawFy = Number(fy);
+    const cleanFx = Number.isFinite(rawFx) ? Math.max(-3.0, Math.min(3.0, rawFx)) : 0;
+    const cleanFy = Number.isFinite(rawFy) ? Math.max(-3.0, Math.min(3.0, rawFy)) : 0;
+
     if (target === 'all') {
       Object.values(this.parts).forEach((part) => {
-        if (part) Body.applyForce(part, part.position, { x: fx, y: fy });
+        if (part) Body.applyForce(part, part.position, { x: cleanFx, y: cleanFy });
       });
     } else if (this.parts[target]) {
-      Body.applyForce(this.parts[target], this.parts[target].position, { x: fx, y: fy });
+      Body.applyForce(this.parts[target], this.parts[target].position, { x: cleanFx, y: cleanFy });
     }
   }
 
@@ -574,24 +737,66 @@ export class PlayerRagdoll {
     const safeSx = Number.isFinite(scale_x) && scale_x > 0 ? Math.max(0.25, Math.min(3.5, scale_x)) : 1.0;
     const safeSy = Number.isFinite(scale_y) && scale_y > 0 ? Math.max(0.25, Math.min(3.5, scale_y)) : 1.0;
 
+    const baseDimensions = {
+      head: [24, 24],
+      torso: [28, 44],
+      leftArm: [12, 36],
+      rightArm: [12, 36],
+      leftLeg: [12, 40],
+      rightLeg: [12, 40]
+    };
+
     const mutateSingle = (bodyKey) => {
       const body = this.parts[bodyKey];
       if (!body) return;
 
-      const curW = Math.abs(body.bounds.max.x - body.bounds.min.x);
-      const curH = Math.abs(body.bounds.max.y - body.bounds.min.y);
-      const nextW = curW * safeSx;
-      const nextH = curH * safeSy;
+      const prevScale = this.partScales[bodyKey] || { x: 1, y: 1 };
+      const baseDims = baseDimensions[bodyKey] || [20, 20];
+      const nextScaleX = prevScale.x * safeSx;
+      const nextScaleY = prevScale.y * safeSy;
+      const nextW = baseDims[0] * nextScaleX;
+      const nextH = baseDims[1] * nextScaleY;
 
-      // Guard Matter.js Body.scale against shrinking to a degenerate 0-area sliver or exploding bounds
+      // Rotate back to 0 briefly so Matter.js Body.scale scales local axes without shearing rotated geometry
       if (nextW >= 6 && nextH >= 6 && nextW <= 320 && nextH <= 320 && (safeSx !== 1.0 || safeSy !== 1.0)) {
+        const savedAngle = body.angle;
+        if (savedAngle !== 0) Body.setAngle(body, 0);
         Body.scale(body, safeSx, safeSy);
+        if (savedAngle !== 0) Body.setAngle(body, savedAngle);
+        this.partScales[bodyKey] = { x: nextScaleX, y: nextScaleY };
+
+        // Keep attached joint anchors aligned with the scaled body perimeter
+        Object.values(this.constraints || {}).forEach((c) => {
+          if (!c || c.isBroken) return;
+          if (c.bodyA === body && c.pointA) {
+            const ang = c.angleA || 0;
+            const cos = Math.cos(ang);
+            const sin = Math.sin(ang);
+            const lx = c.pointA.x * cos + c.pointA.y * sin;
+            const ly = -c.pointA.x * sin + c.pointA.y * cos;
+            const sx = lx * safeSx;
+            const sy = ly * safeSy;
+            c.pointA.x = sx * cos - sy * sin;
+            c.pointA.y = sx * sin + sy * cos;
+          }
+          if (c.bodyB === body && c.pointB) {
+            const ang = c.angleB || 0;
+            const cos = Math.cos(ang);
+            const sin = Math.sin(ang);
+            const lx = c.pointB.x * cos + c.pointB.y * sin;
+            const ly = -c.pointB.x * sin + c.pointB.y * cos;
+            const sx = lx * safeSx;
+            const sy = ly * safeSy;
+            c.pointB.x = sx * cos - sy * sin;
+            c.pointB.y = sx * sin + sy * cos;
+          }
+        });
       }
       if (tint) {
         this.partTints[bodyKey] = tint;
       }
 
-      if (Math.max(safeSx, safeSy) >= explode_if_scale_above) {
+      if (Math.max(nextScaleX, nextScaleY, safeSx, safeSy) >= explode_if_scale_above) {
         this.explodePart(bodyKey, caEngine, synth);
       }
     };
@@ -645,8 +850,8 @@ export class PlayerRagdoll {
     // Spawn 8 Terraria gib rigid bodies (bones with marrow, rolling eyeballs, flesh chunks)
     const gibTypes = ['bone', 'eyeball', 'flesh', 'flesh', 'bone', 'flesh', 'flesh', 'flesh'];
     for (let i = 0; i < 8; i++) {
-      const angle = (i / 8) * Math.PI * 2 + (Math.random() * 0.4 - 0.2);
-      const speed = 6 + Math.random() * 8;
+      const angle = (i / 8) * Math.PI * 2 + (random() * 0.4 - 0.2);
+      const speed = 6 + random() * 8;
       const gibType = gibTypes[i % gibTypes.length];
       const chunk = Bodies.rectangle(
         pos.x + Math.cos(angle) * 12,
@@ -664,7 +869,7 @@ export class PlayerRagdoll {
         x: Math.cos(angle) * speed,
         y: Math.sin(angle) * speed - 4
       });
-      Body.setAngularVelocity(chunk, (Math.random() - 0.5) * 0.4);
+      Body.setAngularVelocity(chunk, (random() - 0.5) * 0.4);
 
       this.meatChunks.push({
         body: chunk,
@@ -677,7 +882,7 @@ export class PlayerRagdoll {
   }
 
   // Acid contact handler called by CellularAutomataEngine
-  onAcidContact(bodyOrIdx, caEngine = null, synth = audioSynth) {
+  onAcidContact(bodyOrIdx, caEngine = null, synth = audioSynth, nonLethal = false) {
     let partKey = null;
 
     if (typeof bodyOrIdx === 'string') {
@@ -694,6 +899,11 @@ export class PlayerRagdoll {
       this.acidCorrosion[partKey] += 1;
       this.partTints[partKey] = '#10b981'; // Emerald acid corrosion tint
 
+      if (nonLethal) {
+        this.acidCorrosion[partKey] = Math.min(25, this.acidCorrosion[partKey]);
+        return;
+      }
+
       if (this.acidCorrosion[partKey] > 45) {
         this.explodePart(partKey, caEngine, synth);
       }
@@ -705,19 +915,47 @@ export class PlayerRagdoll {
     if (typeof bodyOrIdx === 'number' && (bodyOrIdx < 0 || bodyOrIdx >= Object.keys(this.parts).length)) {
       return;
     }
-    const target = this.parts.torso || this.parts.head;
+    const target =
+      bodyOrIdx && typeof bodyOrIdx === 'object' && bodyOrIdx.position
+        ? bodyOrIdx
+        : (this.parts.torso || this.parts.head);
     if (target) {
       Body.applyForce(target, target.position, { x: 0, y: force });
     }
   }
 
-  update(cellularGrid = null, worldWidth = 960, worldHeight = 540, dangerPos = null) {
+  update(cellularGrid = null, worldWidth = 960, worldHeight = 540, dangerPos = null, dtMs = 1000 / 60, options = {}) {
+    const isHarmless = Boolean(options?.isHarmless);
+    const gravityY = Number.isFinite(options?.gravityY) ? options.gravityY : 1.0;
     // 1. Idle breathing cycle when alive and intact
-    if (!this.isDead && this.state !== 'SQUASHED') {
+    if (!this.isDead && this.state !== 'SQUASHED' && this.state !== 'PETRIFIED' && this.state !== 'FROZEN') {
       this.breathCycle = (this.breathCycle || 0) + 0.055;
       this.breathScale = 1.0 + Math.sin(this.breathCycle) * 0.038;
     } else {
       this.breathScale = 1.0;
+    }
+
+    // State-driven continuous physics effects (FROZEN stiffening, LEVITATING hover)
+    if (this.state === 'FROZEN') {
+      Object.values(this.parts).forEach((p) => {
+        if (p) Body.setAngularVelocity(p, p.angularVelocity * 0.65);
+      });
+    }
+    if (this.state === 'LEVITATING') {
+      this.levitateTimerMs = Math.max(0, (this.levitateTimerMs || 0) - dtMs);
+      if (this.levitateTimerMs > 0) {
+        const upwardLift = -(gravityY * 0.001 + 0.00012);
+        Object.values(this.parts).forEach((p, idx) => {
+          if (!p) return;
+          const hoverPulse = Math.sin((this.breathCycle || 0) * 1.4 + idx * 0.35) * 0.00028;
+          Body.applyForce(p, p.position, {
+            x: Math.cos((this.breathCycle || 0) + idx) * 0.00012 * (p.mass || 1),
+            y: (upwardLift + hoverPulse) * (p.mass || 1)
+          });
+        });
+      } else {
+        this.state = this.sanityStage === 'INSANE' ? 'PANIC' : 'CALM';
+      }
     }
 
     if (this.hurtFlashFrames > 0) {
@@ -732,8 +970,8 @@ export class PlayerRagdoll {
       if (this.sanityStage === 'NERVOUS') {
         if (this.insanityTimer % 35 === 0) {
           this.eyeWander = {
-            x: (Math.random() - 0.5) * 3,
-            y: (Math.random() - 0.5) * 2
+            x: (random() - 0.5) * 3,
+            y: (random() - 0.5) * 2
           };
         }
       } else if (this.sanityStage === 'INSANE') {
@@ -743,11 +981,11 @@ export class PlayerRagdoll {
           vfxSystem.spawnFloatingText(
             this.parts.head.position.x,
             this.parts.head.position.y - 30,
-            screams[Math.floor(Math.random() * screams.length)],
+            screams[Math.floor(random() * screams.length)],
             '#c084fc',
             14
           );
-          if (Math.random() < 0.4) audioSynth.playInsaneLaugh();
+          if (random() < 0.4) audioSynth.playInsaneLaugh();
         }
       }
     }
@@ -793,12 +1031,18 @@ export class PlayerRagdoll {
     }
 
     // 4. Natural Stress Severing & Upright Posture Update
-    this.checkJointStress(cellularGrid, audioSynth);
+    this.checkJointStress(cellularGrid, audioSynth, isHarmless);
 
-    // 4. Stump Blood Spurts
+    // 4. Stump Blood Spurts & Thermal Radiance from Burning Ragdoll
     if (cellularGrid) {
       const scaleX = (cellularGrid.cols || 320) / worldWidth;
       const scaleY = (cellularGrid.rows || 180) / worldHeight;
+
+      if (this.state === 'BURNING' && this.parts.torso && (this.insanityTimer % 3 === 0)) {
+        const tx = Math.floor(this.parts.torso.position.x * scaleX);
+        const ty = Math.floor((this.parts.torso.position.y - 12) * scaleY);
+        cellularGrid.spawnCircleGrid(tx, ty, 3, CELL_TYPES.FIRE, 2, 0, -0.8);
+      }
 
       this.stumps.forEach((stump) => {
         if (stump.bloodTicks > 0) {
@@ -806,15 +1050,25 @@ export class PlayerRagdoll {
 
           const body = stump.parentBody;
           if (body) {
-            const cos = Math.cos(body.angle);
-            const sin = Math.sin(body.angle);
-            const wx = body.position.x + (stump.offset.x * cos - stump.offset.y * sin);
-            const wy = body.position.y + (stump.offset.x * sin + stump.offset.y * cos);
+            if (!stump.hasCaEmitter) {
+              const cos = Math.cos(body.angle);
+              const sin = Math.sin(body.angle);
+              const wx = body.position.x + (stump.offset.x * cos - stump.offset.y * sin);
+              const wy = body.position.y + (stump.offset.x * sin + stump.offset.y * cos);
 
-            const gx = Math.floor(wx * scaleX);
-            const gy = Math.floor(wy * scaleY);
+              const gx = Math.floor(wx * scaleX);
+              const gy = Math.floor(wy * scaleY);
 
-            cellularGrid.spawnCircleGrid(gx, gy, 3, CELL_TYPES.BLOOD, 2);
+              cellularGrid.spawnCircleGrid(
+                gx,
+                gy,
+                3,
+                CELL_TYPES.BLOOD,
+                2,
+                body.velocity.x * 0.35,
+                body.velocity.y * 0.35 - 1.2
+              );
+            }
 
             if (stump.bloodTicks % 30 === 0) {
               audioSynth.playBloodSpray();
@@ -843,9 +1097,12 @@ export class PlayerRagdoll {
 
     const renderBox = (body, w, h, defaultColor, border = null) => {
       if (!body) return;
+      const bodyKey = Object.keys(this.parts).find((k) => this.parts[k] === body);
+      const pScale = (bodyKey && this.partScales?.[bodyKey]) || { x: 1, y: 1 };
       ctx.save();
       ctx.translate(body.position.x, body.position.y);
       ctx.rotate(body.angle);
+      ctx.scale(pScale.x, pScale.y);
 
       // Idle chest breathing
       if (body === p.torso && !this.isDead && this.state !== 'SQUASHED') {
@@ -860,8 +1117,7 @@ export class PlayerRagdoll {
       if (this.hurtFlashFrames > 0) {
         ctx.fillStyle = this.hurtFlashFrames % 2 === 0 ? '#ffffff' : '#ef233c';
       } else {
-        const bodyKey = Object.keys(this.parts).find((k) => this.parts[k] === body);
-        ctx.fillStyle = this.partTints[bodyKey] || defaultColor;
+        ctx.fillStyle = (bodyKey && this.partTints[bodyKey]) || defaultColor;
       }
       ctx.fillRect(-w / 2, -h / 2, w, h);
 
@@ -869,10 +1125,29 @@ export class PlayerRagdoll {
         ctx.strokeStyle = '#e0f2fe';
         ctx.lineWidth = 2;
         ctx.strokeRect(-w / 2, -h / 2, w, h);
+      } else if (this.state === 'PETRIFIED') {
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-w / 2, -h / 2, w, h);
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.25, -h * 0.2);
+        ctx.lineTo(0, 0);
+        ctx.lineTo(w * 0.2, h * 0.15);
+        ctx.stroke();
       } else if (border) {
         ctx.strokeStyle = border;
         ctx.lineWidth = 1.5;
         ctx.strokeRect(-w / 2, -h / 2, w, h);
+      }
+
+      if (this.state === 'LEVITATING') {
+        ctx.save();
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(0, h / 2 + 4, w * 0.75, 4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
 
       if (this.state === 'BURNING') {
@@ -936,9 +1211,11 @@ export class PlayerRagdoll {
 
     // Head
     if (p.head) {
+      const headScale = this.partScales?.head || { x: 1, y: 1 };
       ctx.save();
       ctx.translate(p.head.position.x, p.head.position.y);
       ctx.rotate(p.head.angle);
+      ctx.scale(headScale.x, headScale.y);
 
       if (this.state === 'SQUASHED') {
         ctx.scale(3.2, 0.16);
@@ -953,12 +1230,12 @@ export class PlayerRagdoll {
       ctx.fillRect(-12, -12, 24, 24);
 
       // Hair cap
-      ctx.fillStyle = c.hair;
+      ctx.fillStyle = this.state === 'PETRIFIED' ? '#64748b' : c.hair;
       ctx.fillRect(-12, -12, 24, 6);
 
       // Eyes & Expression Rendering based on Health and Sanity Stage
-      if (this.isDead || this.constraints.neck?.isBroken || this.state === 'SQUASHED') {
-        // Dead or Squashed X_X eyes
+      if (this.isDead || this.constraints.neck?.isBroken) {
+        // Dead X_X eyes
         ctx.strokeStyle = '#000000';
         ctx.lineWidth = 2;
         [[-6, -2], [6, -2]].forEach(([ex, ey]) => {
@@ -967,10 +1244,32 @@ export class PlayerRagdoll {
           ctx.moveTo(ex + 3, ey - 3); ctx.lineTo(ex - 3, ey + 3);
           ctx.stroke();
         });
-        // Squashed tongue/mouth
+        // Dead tongue/mouth
         ctx.fillStyle = '#ef233c';
         ctx.beginPath();
         ctx.arc(0, 5, 4, 0, Math.PI);
+        ctx.fill();
+      } else if (this.state === 'PETRIFIED') {
+        // Carved stone sclera
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-8, -4, 5, 4);
+        ctx.strokeRect(3, -4, 5, 4);
+        ctx.beginPath();
+        ctx.moveTo(-4, 5);
+        ctx.lineTo(4, 5);
+        ctx.stroke();
+      } else if (this.state === 'SQUASHED') {
+        // Alive pancake dizzy eyes
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-8, -4, 5, 5);
+        ctx.fillRect(3, -4, 5, 5);
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(-6, -2, 2, 2);
+        ctx.fillRect(5, -2, 2, 2);
+        ctx.fillStyle = '#000000';
+        ctx.beginPath();
+        ctx.ellipse(0, 5, 4, 2.5, 0, 0, Math.PI * 2);
         ctx.fill();
       } else if (this.sanityStage === 'INSANE') {
         // ========================================================

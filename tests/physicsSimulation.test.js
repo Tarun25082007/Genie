@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import Matter from 'matter-js';
 import { PlayerRagdoll } from '../src/engine/ragdoll.js';
-import { createPropFromVerb } from '../src/engine/proceduralProps.js';
+import { createPropFromVerb, getOffscreenPixelSprite } from '../src/engine/proceduralProps.js';
 import { CellularGrid, CELL_TYPES } from '../src/engine/cellularAutomata.js';
 import { vfxSystem } from '../src/engine/vfxSystem.js';
-import { synthesizeTopicScenario } from '../src/engine/topicPixelArtGenerator.js';
 
-const { Engine, World, Bodies } = Matter;
+const { Engine, World, Bodies, Body } = Matter;
 
 function createArenaWorld() {
   const engine = Engine.create({ gravity: { x: 0, y: 1.0 } });
@@ -56,18 +55,37 @@ test('severJoint("head") aliases to neck and mutatePart guards against zero-area
   assert.equal(ragdoll.constraints.neck.isBroken, true);
 });
 
-test('createPropFromVerb preserves zero vy and clamps spawn positions inside arena bounds', () => {
-  const trainScenario = synthesizeTopicScenario('I want a bullet train');
-  const spawnStep = trainScenario.choreography_timeline.find((s) => s.verb === 'SPAWN_OBJECT');
-  const [body] = createPropFromVerb(spawnStep.params, trainScenario.custom_prop);
+test('createPropFromVerb removes forced vy=16 default, preserves zero vy, clamps spawn positions, and requires runtime custom_prop instead of hardcoded lookups', () => {
+  const runtimeTrainProp = {
+    name: 'BULLET_TRAIN',
+    scale: 4,
+    mass: 420,
+    anim_style: 'WALK_BOUNCE',
+    palette: { '.': null, T: '#38bdf8', S: '#1e293b' },
+    matrix: Array.from({ length: 16 }, () => '..TTTTTTTTTTTT..')
+  };
+  const [body] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 80, y: 420, vx: 30, vy: 0 }, runtimeTrainProp);
 
   assert.equal(body.velocity.x, 30);
   assert.equal(body.velocity.y, 0);
+  assert.equal(body.customData.propType, 'custom_sprite');
+  assert.equal(body.customData.spriteKey, undefined);
   assert.ok(body.position.x >= 36 && body.position.x <= 924);
   assert.ok(body.position.y >= 36 && body.position.y <= 504);
 
-  // Even extreme out-of-bounds inputs clamp inside the stone walls
+  // Omitting vy defaults to 0 (no forced downward vy: 16 slam on lateral/floating spawns)
+  const [omittedVy] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 80, y: 420, vx: 6 }, runtimeTrainProp);
+  assert.equal(omittedVy.velocity.x, 6);
+  assert.equal(omittedVy.velocity.y, 0);
+
+  // Explicit vy still honored cleanly
+  const [explicitVy] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 480, y: 120, vy: 14 }, runtimeTrainProp);
+  assert.equal(explicitVy.velocity.y, 14);
+
+  // Even extreme out-of-bounds inputs clamp inside the stone walls; legacy wish names produce geometric primitives with zero sprite lookup
   const [clamped] = createPropFromVerb({ prop_type: 'ANVIL', x: -500, y: -200, vy: 0 });
+  assert.equal(clamped.customData.propType, 'geometric');
+  assert.equal(clamped.customData.spriteKey, undefined);
   assert.ok(clamped.position.x > 36 && clamped.position.x < 924);
   assert.ok(clamped.position.y > 36 && clamped.position.y < 504);
   assert.equal(clamped.velocity.y, 0);
@@ -133,4 +151,175 @@ test('CellularGrid.spawnCircle converts low world coordinates strictly to 320x18
 
   assert.ok(foundNear30_40 > 0, 'Expected FIRE cells mapped to grid ~(30, 40)');
   assert.equal(foundNear90_120, 0, 'Expected zero cells mistakenly placed at (90, 120)');
+});
+
+test('PlayerRagdoll.updatePosture raises arms overhead on panic/danger, strides legs laterally, and respects FROZEN state', () => {
+  // 1. Panic / Overhead Danger arm flail + leg stride without joint snap
+  const engine = createArenaWorld();
+  const ragdoll = new PlayerRagdoll(engine.world, 480, 440);
+  ragdoll.breathCycle = 0;
+
+  let minLeftLegAngle = Infinity;
+  let maxLeftLegAngle = -Infinity;
+  let sawArmsOverheadOutward = false;
+
+  for (let frame = 0; frame < 80; frame++) {
+    // Keep slight lateral push + overhead danger so both walk stride and panic arm flail engage
+    Body.setVelocity(ragdoll.parts.torso, { x: 3.5, y: ragdoll.parts.torso.velocity.y });
+    ragdoll.update(null, 960, 540, { x: ragdoll.parts.head.position.x, y: 200 });
+    Engine.update(engine, 1000 / 60);
+
+    minLeftLegAngle = Math.min(minLeftLegAngle, ragdoll.parts.leftLeg.angle);
+    maxLeftLegAngle = Math.max(maxLeftLegAngle, ragdoll.parts.leftLeg.angle);
+
+    const leftHandY = ragdoll.parts.leftArm.position.y + 18 * Math.cos(ragdoll.parts.leftArm.angle);
+    const rightHandY = ragdoll.parts.rightArm.position.y + 18 * Math.cos(ragdoll.parts.rightArm.angle);
+    const leftHandX = ragdoll.parts.leftArm.position.x - 18 * Math.sin(ragdoll.parts.leftArm.angle);
+    const rightHandX = ragdoll.parts.rightArm.position.x - 18 * Math.sin(ragdoll.parts.rightArm.angle);
+    if (
+      leftHandY < ragdoll.parts.torso.position.y &&
+      rightHandY < ragdoll.parts.torso.position.y &&
+      leftHandX < ragdoll.parts.torso.position.x &&
+      rightHandX > ragdoll.parts.torso.position.x
+    ) {
+      sawArmsOverheadOutward = true;
+    }
+  }
+
+  assert.equal(ragdoll.isDead, false);
+  assert.equal(ragdoll.stumps.length, 0);
+  assert.equal(sawArmsOverheadOutward, true, 'Panicking arms should raise outward overhead');
+  assert.ok(minLeftLegAngle < -0.05 && maxLeftLegAngle > 0.05, `Expected alternating walk stride, got [${minLeftLegAngle}, ${maxLeftLegAngle}]`);
+
+  // 2. FROZEN state suppresses panic flailing even when looking up at danger
+  const frozenEngine = createArenaWorld();
+  const frozenRagdoll = new PlayerRagdoll(frozenEngine.world, 480, 440);
+  frozenRagdoll.freeze(null);
+  for (let frame = 0; frame < 30; frame++) {
+    frozenRagdoll.update(null, 960, 540, { x: 480, y: 200 });
+    Engine.update(frozenEngine, 1000 / 60);
+  }
+  assert.ok(Math.abs(frozenRagdoll.parts.leftArm.angle) < 0.35, `Frozen arm should not flail overhead: angle=${frozenRagdoll.parts.leftArm.angle}`);
+});
+
+test('createPropFromVerb sanitizes malformed numbers, staggers multi-count spawns, and differentiates sprite palette cache', () => {
+  // Node SSR safety: returns null cleanly without document
+  assert.equal(getOffscreenPixelSprite({ matrix: ['..'], palette: { '.': null } }, 1), null);
+
+  // Palette collision check with mock canvas
+  const originalDocument = globalThis.document;
+  try {
+    const drawColors = [];
+    globalThis.document = {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => {
+          const ctx = {
+            imageSmoothingEnabled: true,
+            _fillStyle: '',
+            set fillStyle(v) {
+              this._fillStyle = v;
+              drawColors.push(v);
+            },
+            get fillStyle() {
+              return this._fillStyle;
+            },
+            fillRect() {}
+          };
+          return ctx;
+        }
+      })
+    };
+
+    const sA = getOffscreenPixelSprite({ name: 'ORB', palette: { X: '#ff0000' }, matrix: ['X'] }, 1);
+    const sB = getOffscreenPixelSprite({ name: 'ORB', palette: { X: '#00ff00' }, matrix: ['X'] }, 1);
+    assert.notEqual(sA, sB, 'Different palettes with same name/frame must not reuse same offscreen sprite');
+    assert.ok(drawColors.includes('#ff0000') && drawColors.includes('#00ff00'));
+  } finally {
+    globalThis.document = originalDocument;
+  }
+
+  // NaN / negative scale/mass/velocities sanitized safely
+  const [sanitized] = createPropFromVerb({
+    prop_type: 'CUSTOM_PROP',
+    x: Number.NaN,
+    y: Number.POSITIVE_INFINITY,
+    vx: 9999,
+    vy: -9999,
+    scale: -5,
+    mass: 0,
+    restitution: 99
+  }, {
+    name: 'TEST_WEIGHT',
+    palette: { '.': null, X: '#64748b' },
+    matrix: Array.from({ length: 16 }, () => '..XXXXXXXXXXXX..')
+  });
+  assert.ok(Number.isFinite(sanitized.position.x) && Number.isFinite(sanitized.position.y));
+  assert.ok(sanitized.velocity.x <= 45 && sanitized.velocity.y >= -45);
+  assert.ok(sanitized.mass > 0 && sanitized.restitution <= 0.95);
+  assert.ok(sanitized.customData.scale >= 0.4);
+
+  // Multi-count near floor should stagger upward rather than overlapping at same y
+  const swarm = createPropFromVerb({ prop_type: 'GOLD_BAR', x: 480, y: 420, count: 4 });
+  assert.equal(swarm.length, 4);
+  const ys = new Set(swarm.map((b) => Math.round(b.position.y)));
+  assert.ok(ys.size > 1, 'Multi-count props should stagger vertically');
+});
+
+test('PlayerRagdoll squash idempotency, single fatal neck soul, and applyForceToPart finite clamping', () => {
+  vfxSystem.reset();
+  const engine = createArenaWorld();
+  const ragdoll = new PlayerRagdoll(engine.world, 480, 440);
+  const ca = new CellularGrid(320, 180);
+
+  ragdoll.applyForceToPart('torso', Number.NaN, 999);
+  assert.ok(Number.isFinite(ragdoll.parts.torso.force.x));
+  assert.ok(Number.isFinite(ragdoll.parts.torso.force.y));
+
+  ragdoll.squash(ca, null);
+  const soulsAfterFirst = vfxSystem.ghosts.length;
+  ragdoll.squash(ca, null);
+  assert.equal(vfxSystem.ghosts.length, soulsAfterFirst, 'Repeated squash() must not emit duplicate souls');
+  assert.equal(ragdoll.isDead, true);
+
+  vfxSystem.reset();
+});
+
+
+test('Regression: checkJointStress isHarmless guard, gravity-calibrated LEVITATE, and targeted onGoldWeight', () => {
+  const engine = createArenaWorld();
+  const ragdoll = new PlayerRagdoll(engine.world, 480, 440);
+  ragdoll.spawnImmunityFrames = 0;
+
+  // 1. Extreme velocity with isHarmless=true must never sever neck or kill ragdoll
+  Body.setVelocity(ragdoll.parts.head, { x: 0, y: -150 });
+  Body.setVelocity(ragdoll.parts.torso, { x: 0, y: 150 });
+  ragdoll.checkJointStress(null, undefined, true);
+  assert.equal(ragdoll.constraints.neck.isBroken, false);
+  assert.equal(ragdoll.isDead, false);
+
+  // 2. LEVITATE calibrates upward lift to gravityY
+  const engineZeroG = createArenaWorld();
+  const ragdollZeroG = new PlayerRagdoll(engineZeroG.world, 480, 300);
+  ragdollZeroG.setRagdollState('LEVITATING');
+  ragdollZeroG.levitateTimerMs = 1000;
+  ragdollZeroG.update(null, 960, 540, null, 1000 / 60, { isHarmless: true, gravityY: 0 });
+  const fyZeroG = ragdollZeroG.parts.torso.force.y;
+
+  const engineHighG = createArenaWorld();
+  const ragdollHighG = new PlayerRagdoll(engineHighG.world, 480, 300);
+  ragdollHighG.setRagdollState('LEVITATING');
+  ragdollHighG.levitateTimerMs = 1000;
+  ragdollHighG.update(null, 960, 540, null, 1000 / 60, { isHarmless: true, gravityY: 2.2 });
+  const fyHighG = ragdollHighG.parts.torso.force.y;
+
+  assert.ok(fyHighG < fyZeroG, `Higher gravityY should apply stronger upward lift (${fyHighG} < ${fyZeroG})`);
+
+  // 3. onGoldWeight applies force to target body rather than always torso
+  const headForceBefore = ragdoll.parts.head.force.y;
+  const torsoForceBefore = ragdoll.parts.torso.force.y;
+  ragdoll.onGoldWeight(ragdoll.parts.head, 0.005);
+  assert.ok(ragdoll.parts.head.force.y > headForceBefore);
+  assert.equal(ragdoll.parts.torso.force.y, torsoForceBefore);
 });

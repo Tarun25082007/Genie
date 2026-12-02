@@ -3,6 +3,7 @@
 // Shockwaves, Ground Fractures, Ascending Souls, Ambient Dust Motes & Hit-Stop Micro-Freezes
 
 import { audioSynth } from './audioSynth.js';
+import { random } from '../utils/prng.js';
 
 export class VFXSystem {
   constructor() {
@@ -24,14 +25,14 @@ export class VFXSystem {
     this.dustMotes = [];
     for (let i = 0; i < count; i++) {
       this.dustMotes.push({
-        x: Math.random() * 960,
-        y: Math.random() * 540,
-        vx: (Math.random() - 0.5) * 0.4,
-        vy: -0.15 - Math.random() * 0.25,
-        radius: 1 + Math.random() * 1.5,
-        alpha: 0.2 + Math.random() * 0.45,
-        phase: Math.random() * Math.PI * 2,
-        isEmber: Math.random() < 0.25
+        x: random() * 960,
+        y: random() * 540,
+        vx: (random() - 0.5) * 0.4,
+        vy: -0.15 - random() * 0.25,
+        radius: 1 + random() * 1.5,
+        alpha: 0.2 + random() * 0.45,
+        phase: random() * Math.PI * 2,
+        isEmber: random() < 0.25
       });
     }
   }
@@ -70,10 +71,10 @@ export class VFXSystem {
   // 2. TERRARIA BOUNCY COMBAT & SLAPSTICK TEXT
   // =========================================================================
   spawnFloatingText(x, y, text, color = '#ffd166', size = 14) {
-    const angle = (Math.random() - 0.5) * 0.6;
-    const speed = 4.5 + Math.random() * 2.5;
+    const angle = (random() - 0.5) * 0.6;
+    const speed = 4.5 + random() * 2.5;
     this.floatingTexts.push({
-      x: x + (Math.random() - 0.5) * 20,
+      x: x + (random() - 0.5) * 20,
       y: y - 10,
       text,
       color,
@@ -92,26 +93,28 @@ export class VFXSystem {
   // 3. PROP-SPECIFIC IMPACT DEBRIS EXPLOSION
   // =========================================================================
   spawnImpactDebris(x, y, propType = 'GENERIC', intensity = 1.0) {
-    const count = Math.floor(18 * intensity);
+    const safeIntensity = Number.isFinite(Number(intensity)) ? Math.max(0.2, Math.min(3.5, Number(intensity))) : 1.0;
+    const count = Math.floor(18 * safeIntensity);
 
     for (let i = 0; i < count; i++) {
-      const angle = -Math.PI * 0.1 - Math.random() * Math.PI * 0.8;
-      const speed = (4 + Math.random() * 9) * intensity;
+      if (this.debris.length >= 240) this.debris.shift();
+      const angle = -Math.PI * 0.1 - random() * Math.PI * 0.8;
+      const speed = (4 + random() * 9) * safeIntensity;
       const vx = Math.cos(angle) * speed;
       const vy = Math.sin(angle) * speed;
 
       let debrisType = 'dust';
       let color = '#94a3b8';
-      let size = 3 + Math.random() * 3;
-      let rotation = Math.random() * Math.PI * 2;
-      let rotSpeed = (Math.random() - 0.5) * 0.4;
+      let size = 3 + random() * 3;
+      let rotation = random() * Math.PI * 2;
+      let rotSpeed = (random() - 0.5) * 0.4;
       let bounce = 0.45;
 
       const pUpper = String(propType).toUpperCase();
 
       if (pUpper.includes('SANDWICH') || pUpper.includes('BLT') || pUpper.includes('SUB')) {
         // Bacon slice, tomato wedge, lettuce shred, cheese, bread crumb
-        const r = Math.random();
+        const r = random();
         if (r < 0.25) { debrisType = 'lettuce'; color = '#38b000'; size = 7; }
         else if (r < 0.5) { debrisType = 'tomato'; color = '#d90429'; size = 6; }
         else if (r < 0.75) { debrisType = 'bacon'; color = '#7f1d1d'; size = 8; }
@@ -122,8 +125,8 @@ export class VFXSystem {
         size = 5;
         bounce = 0.7;
       } else if (pUpper.includes('PIANO')) {
-        debrisType = Math.random() < 0.6 ? 'piano_key' : 'sheet_music';
-        color = Math.random() < 0.5 ? '#ffffff' : '#0f172a';
+        debrisType = random() < 0.6 ? 'piano_key' : 'sheet_music';
+        color = random() < 0.5 ? '#ffffff' : '#0f172a';
         size = 6;
         bounce = 0.6;
       } else if (pUpper.includes('BELL')) {
@@ -132,8 +135,8 @@ export class VFXSystem {
         size = 5;
         bounce = 0.65;
       } else if (pUpper.includes('CAR') || pUpper.includes('SAFE') || pUpper.includes('ANVIL')) {
-        debrisType = Math.random() < 0.6 ? 'spark' : 'shrapnel';
-        color = Math.random() < 0.5 ? '#f8f9fa' : '#fbbf24';
+        debrisType = random() < 0.6 ? 'spark' : 'shrapnel';
+        color = random() < 0.5 ? '#f8f9fa' : '#fbbf24';
         size = 3;
         bounce = 0.55;
       } else if (
@@ -146,7 +149,7 @@ export class VFXSystem {
         pUpper.includes('LAVA')
       ) {
         debrisType = 'fire_spark';
-        color = Math.random() < 0.5 ? '#ef4444' : '#f97316';
+        color = random() < 0.5 ? '#ef4444' : '#f97316';
         size = 4;
         bounce = 0.3;
       } else {
@@ -156,7 +159,7 @@ export class VFXSystem {
       }
 
       this.debris.push({
-        x: x + (Math.random() - 0.5) * 16,
+        x: x + (random() - 0.5) * 16,
         y: y - 4,
         vx,
         vy,
@@ -168,17 +171,18 @@ export class VFXSystem {
         bounce,
         gravity: 0.38,
         alpha: 1.0,
-        life: 60 + Math.random() * 40,
+        life: 60 + random() * 40,
         maxLife: 90
       });
     }
 
     // Expanding Ground Shockwave Ring
-    this.spawnShockwave(x, 504, intensity, '#f8fafc');
+    this.spawnShockwave(x, 504, safeIntensity, '#f8fafc');
 
     // Procedural Ground Fractures
-    if (intensity > 0.8) {
-      this.spawnFracture(x, 504, 3 + Math.floor(intensity * 2));
+    if (safeIntensity > 0.8) {
+      if (this.cracks.length >= 32) this.cracks.splice(0, 4);
+      this.spawnFracture(x, 504, 3 + Math.floor(safeIntensity * 2));
     }
   }
 
@@ -215,12 +219,12 @@ export class VFXSystem {
       const pts = [{ x: originX, y: originY }];
       let cx = originX;
       let cy = originY;
-      const dirX = (Math.random() - 0.5) * 2;
-      const length = 20 + Math.random() * 35;
+      const dirX = (random() - 0.5) * 2;
+      const length = 20 + random() * 35;
 
       for (let s = 0; s < 5; s++) {
-        cx += (dirX * (length / 5)) + (Math.random() - 0.5) * 8;
-        cy += (Math.random() * 4) + 1;
+        cx += (dirX * (length / 5)) + (random() - 0.5) * 8;
+        cy += (random() * 4) + 1;
         pts.push({ x: cx, y: Math.min(522, cy) });
       }
 
@@ -257,14 +261,14 @@ export class VFXSystem {
     // Rising divine spark motes
     for (let i = 0; i < 18; i++) {
       this.dustMotes.push({
-        x: x + (Math.random() - 0.5) * 36,
-        y: y + 20 + (Math.random() - 0.5) * 20,
-        vx: (Math.random() - 0.5) * 1.5,
-        vy: -2.5 - Math.random() * 3.0,
-        radius: 2 + Math.random() * 2,
+        x: x + (random() - 0.5) * 36,
+        y: y + 20 + (random() - 0.5) * 20,
+        vx: (random() - 0.5) * 1.5,
+        vy: -2.5 - random() * 3.0,
+        radius: 2 + random() * 2,
         alpha: 0.9,
-        phase: Math.random() * Math.PI * 2,
-        life: 45 + Math.floor(Math.random() * 25),
+        phase: random() * Math.PI * 2,
+        life: 45 + Math.floor(random() * 25),
         isEmber: true
       });
     }
@@ -276,15 +280,15 @@ export class VFXSystem {
   // =========================================================================
   // 5. HIGH-SPEED ATMOSPHERIC STREAKS
   // =========================================================================
-  recordSpeedStreak(body, spriteKey = 'GENERIC') {
+  recordSpeedStreak(body, propLabel = 'GENERIC') {
     const speed = Math.hypot(body.velocity.x, body.velocity.y);
     if (speed > 8.0) {
       if (this.speedLines.length >= 160) {
         this.speedLines.shift();
       }
       this.speedLines.push({
-        x: body.position.x + (Math.random() - 0.5) * 28,
-        y: body.position.y - 20 - Math.random() * 10,
+        x: body.position.x + (random() - 0.5) * 28,
+        y: body.position.y - 20 - random() * 10,
         vx: -body.velocity.x * 0.25,
         vy: -body.velocity.y * 0.35,
         length: speed * 3.5,

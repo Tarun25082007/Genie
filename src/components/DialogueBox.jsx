@@ -15,7 +15,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 
-export default function DialogueBox({ dialogue, theme, onDismiss, isExecuting = false }) {
+export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceBaseFreq, onDismiss, isExecuting = false }) {
   const [displayedText, setDisplayedText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [showLegalBreakdown, setShowLegalBreakdown] = useState(false);
@@ -28,10 +28,14 @@ export default function DialogueBox({ dialogue, theme, onDismiss, isExecuting = 
 
   const speaker = dialogue?.speaker || 'The Genie';
   const fullText = dialogue?.text || '';
-  const loopholeScore = dialogue?.loopholeScore ?? 95;
+  const rawScore = Number(dialogue?.loopholeScore);
+  const loopholeScore = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, rawScore)) : 95;
   const loopholeExplanation = dialogue?.loopholeExplanation || '';
   const survived = dialogue?.survived ?? (loopholeScore >= 80);
-  const voicePitch = dialogue?.voicePitch || 1.0;
+  const rawPitch = Number(dialogue?.voicePitch);
+  const voicePitch = Number.isFinite(rawPitch) ? Math.max(0.5, Math.min(1.8, rawPitch)) : 1.0;
+  const rawBaseFreq = Number(dialogue?.voiceBaseFreq ?? propVoiceBaseFreq ?? theme?.voiceBaseFreq ?? 130);
+  const voiceBaseFreq = Number.isFinite(rawBaseFreq) ? Math.max(40, Math.min(600, rawBaseFreq)) : 130;
 
   // Auto-collapse and minimize dialogue during active choreography execution
   // so the player gets a 100% unobstructed view of the physics slapstick and animations
@@ -62,7 +66,7 @@ export default function DialogueBox({ dialogue, theme, onDismiss, isExecuting = 
       setDisplayedText(fullText.substring(0, charIdx));
 
       if (charIdx % 2 === 0 && charIdx < fullText.length) {
-        audioSynth.playVoiceBlip(voicePitch * 440 + (Math.random() * 40 - 20));
+        audioSynth.playVoiceBlip(voiceBaseFreq * voicePitch, charIdx);
       }
 
       if (charIdx >= fullText.length) {
@@ -74,7 +78,7 @@ export default function DialogueBox({ dialogue, theme, onDismiss, isExecuting = 
     return () => {
       if (typingTimerRef.current) clearInterval(typingTimerRef.current);
     };
-  }, [fullText, voicePitch]);
+  }, [fullText, voicePitch, voiceBaseFreq]);
 
   const handleClick = () => {
     if (isTyping) {
@@ -95,15 +99,15 @@ export default function DialogueBox({ dialogue, theme, onDismiss, isExecuting = 
 
   if (!dialogue || !fullText) return null;
 
-  const scoreColor = survived
-    ? '#10b981'
-    : loopholeScore > 65
+  const scoreColor = !survived
     ? '#ef4444'
+    : loopholeScore >= 65
+    ? '#10b981'
     : '#f59e0b';
 
   // Coordinate classes based on user position preference (minimized pill always docks top-right to preserve viewport)
   const positionClasses = isMinimized
-    ? 'top-14 right-3 md:right-6 max-w-sm md:max-w-md'
+    ? 'top-14 right-3 md:right-6 max-w-[calc(100vw-1.5rem)] sm:max-w-sm md:max-w-md'
     : ({
         'top-right': 'top-14 right-3 md:right-6 w-11/12 max-w-md lg:max-w-lg',
         'top-center': 'top-14 left-1/2 -translate-x-1/2 w-11/12 max-w-xl',
@@ -136,7 +140,10 @@ export default function DialogueBox({ dialogue, theme, onDismiss, isExecuting = 
               {speaker}:
             </span>
             <span className="font-pixel text-[11px] text-slate-200 truncate">
-              "{displayedText.slice(0, 42)}..."
+              {(() => {
+                const clean = displayedText.replace(/^["']+|["']+$/g, '');
+                return clean.length > 42 ? `"${clean.slice(0, 42)}..."` : `"${clean}"`;
+              })()}
             </span>
           </div>
 

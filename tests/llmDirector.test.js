@@ -1,57 +1,194 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeDirectorSchema, interpretWishWithDirector } from '../src/services/llmDirector.js';
-import { synthesizeTopicScenario } from '../src/engine/topicPixelArtGenerator.js';
-import { clearWishCache } from '../src/services/wishCache.js';
+import {
+  SYSTEM_PROMPT_TEMPLATE,
+  STAGE1_WISH_TWISTER_PROMPT,
+  STAGE2_ANIMATION_COMPILER_PROMPT,
+  STAGE1_TWISTER_PROMPT_TEMPLATE,
+  STAGE2_COMPILER_PROMPT_TEMPLATE,
+  populateStage1Prompt,
+  buildStage2CompilerPrompt,
+  sanitizeStage1Output,
+  sanitizeDirectorSchema,
+  interpretWishWithDirector
+} from '../src/services/llmDirector.js';
 
-test('sanitizeDirectorSchema strips all lethal verbs, hazards, and extreme masses when survived is true', () => {
-  const dirtyLlmResponse = JSON.stringify({
+function makeTestCustomProp(name = 'TEST_PROP', animStyle = 'PULSE_GLOW') {
+  return {
+    name,
+    scale: 4,
+    mass: 150,
+    anim_style: animStyle,
+    palette: { '.': null, A: '#f59e0b', B: '#38bdf8' },
+    matrix: Array.from({ length: 16 }, () => '....AAAAAAAA....')
+  };
+}
+
+test('SYSTEM_PROMPT_TEMPLATE removes harmless fulfillment, bans single-drop timelines, and teaches compositional verbs & sprite deformations', () => {
+  assert.equal(/HARMLESS USELESS TROLL/i.test(SYSTEM_PROMPT_TEMPLATE), false);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /choreography_timeline/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /0\.25x/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /DESTROY_JOINT/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /PROP_BEHAVIOR/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /TWEEN_PROP/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /RAGDOLL_STATE/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /ARENA_HAZARD/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /WALK_BOUNCE/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /CHOMP/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /FLAP_WINGS/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /WOBBLE_SLIME/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /SPIN_SAW/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /PULSE_GLOW/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /FORBIDDEN: Do NOT simply spawn an object at \(480, 90\)/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /at least 6 to 10 timed beats/);
+});
+
+test('sanitizeDirectorSchema preserves compositional verbs and sets nonLethal guard on survived:true', () => {
+  const compositionalJson = JSON.stringify({
     survived: true,
-    loophole_score: 88,
-    genie_taunt: 'Enjoy your harmless tiny car!',
-    loophole_explanation: '1:64 die-cast miniature.',
+    loophole_score: 71,
+    genie_taunt: 'Orbiting gilded drones & stone paralysis!',
+    loophole_explanation: 'Survived petrified inside a titanium cage.',
+    custom_prop: makeTestCustomProp('TITANIUM_VAULT', 'PULSE_GLOW'),
     choreography_timeline: [
-      { time_ms: 100, verb: 'WORLD_MODIFIER', params: { modifier: 'DELETE_FLOOR' } },
-      { time_ms: 150, verb: 'SPAWN_OBJECT', params: { prop_type: 'ANVIL', x: 480, y: 40, vx: 30, vy: 45, mass: 950, scale: 6 } },
-      { time_ms: 250, verb: 'CAMERA_FX', params: { effect: 'RED_FLASH', intensity: 30, duration_ms: 800 } },
-      { time_ms: 300, verb: 'APPLY_FORCE', params: { target: 'torso', fx: 0.9, fy: -0.9 } },
-      { time_ms: 400, verb: 'DESTROY_JOINT', params: { joint: 'neck', blood_burst: 300 } },
-      { time_ms: 500, verb: 'EMIT_PARTICLES', params: { type: 'BLOOD', x: 480, y: 440, count: 400 } }
+      { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 300, y: 120 } },
+      { time_ms: 150, verb: 'PROP_BEHAVIOR', params: { target: 'LAST_SPAWNED', behavior: 'ORBIT_PLAYER', radius: 100 } },
+      { time_ms: 200, verb: 'TWEEN_PROP', params: { target: 'LAST_SPAWNED', to_x: 480, to_y: 260, duration_ms: 800 } },
+      { time_ms: 250, verb: 'RAGDOLL_STATE', params: { state: 'PETRIFY_STONE' } },
+      { time_ms: 300, verb: 'ARENA_HAZARD', params: { hazard: 'ENCAGE_PLAYER' } }
     ]
   });
 
-  const result = sanitizeDirectorSchema(dirtyLlmResponse, 'I want a sports car');
+  const result = sanitizeDirectorSchema(compositionalJson, 'I want an iron defense');
   assert.equal(result.survived, true);
-  assert.ok(result.custom_prop.mass <= 25);
-  assert.ok(result.custom_prop.scale <= 3.5);
-
-  const verbs = result.choreography_timeline.map((s) => s.verb);
-  assert.equal(verbs.includes('DESTROY_JOINT'), false);
-  assert.equal(verbs.includes('WORLD_MODIFIER'), false);
-  assert.equal(verbs.includes('APPLY_FORCE'), false);
-
-  const spawnStep = result.choreography_timeline.find((s) => s.verb === 'SPAWN_OBJECT');
-  assert.ok(spawnStep);
-  assert.ok(spawnStep.params.mass <= 20);
-  assert.ok(spawnStep.params.vy <= 6);
-  assert.ok(spawnStep.params.y >= 200);
-
-  const particleStep = result.choreography_timeline.find((s) => s.verb === 'EMIT_PARTICLES');
-  assert.equal(particleStep.params.type, 'SPARK');
+  assert.deepEqual(
+    result.choreography_timeline.map((s) => s.verb),
+    ['SPAWN_OBJECT', 'PROP_BEHAVIOR', 'TWEEN_PROP', 'RAGDOLL_STATE', 'ARENA_HAZARD']
+  );
+  assert.equal(result.choreography_timeline[3].params.nonLethal, true);
+  assert.equal(result.choreography_timeline[4].params.nonLethal, true);
 });
 
-test('sanitizeDirectorSchema aligns fallback timeline when LLM survived disagrees with topic default', () => {
-  // Dragon defaults to survived:false, but suppose the LLM returns a benign survived:true interpretation without timeline
-  const res = sanitizeDirectorSchema(
-    '```json\n{"survived": true, "loophole_score": 82, "genie_taunt": "Plush dragon!", "loophole_explanation": "Plush toy"}\n```',
-    'I want a dragon'
+test('sanitizeDirectorSchema strips instant-kill neck/head/all joints on survived:true while preserving APPLY_FORCE, WORLD_MODIFIER, and MUTATE_PART', () => {
+  const tormentLlmResponse = JSON.stringify({
+    survived: true,
+    loophole_score: 68,
+    genie_taunt: 'Trapped inside a titanium box at quarter size!',
+    loophole_explanation: 'Survived only as a shrunken, flung, zero-gravity pinball.',
+    custom_prop: makeTestCustomProp('CURSED_SAFE', 'NONE'),
+    choreography_timeline: [
+      { time_ms: 100, verb: 'WORLD_MODIFIER', params: { modifier: 'GRAVITY', gravity_y: -0.6, duration_ms: 2000 } },
+      { time_ms: 150, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 480, y: 180, vx: 0, vy: 8, mass: 120, scale: 5 } },
+      { time_ms: 200, verb: 'MUTATE_PART', params: { part: 'all', scale_x: 0.25, scale_y: 0.25 } },
+      { time_ms: 250, verb: 'CAMERA_FX', params: { effect: 'RED_FLASH', intensity: 30, duration_ms: 800 } },
+      { time_ms: 300, verb: 'APPLY_FORCE', params: { target: 'torso', fx: 0.4, fy: -0.5 } },
+      { time_ms: 350, verb: 'DESTROY_JOINT', params: { joint: 'neck', blood_burst: 300 } },
+      { time_ms: 360, verb: 'DESTROY_JOINT', params: { joint: 'head', blood_burst: 200 } },
+      { time_ms: 370, verb: 'DESTROY_JOINT', params: { joint: 'all', blood_burst: 200 } },
+      { time_ms: 380, verb: 'DESTROY_JOINT', params: { joint: 'leftShoulder', blood_burst: 40 } },
+      { time_ms: 500, verb: 'EMIT_PARTICLES', params: { type: 'BLOOD', x: 480, y: 440, count: 200 } },
+      { time_ms: 550, verb: 'EMIT_PARTICLES', params: { type: 'ICE', x: 480, y: 440, count: 120 } }
+    ]
+  });
+
+  const result = sanitizeDirectorSchema(tormentLlmResponse, 'I want a safe room');
+  assert.equal(result.survived, true);
+
+  const destroyJoints = result.choreography_timeline
+    .filter((s) => s.verb === 'DESTROY_JOINT')
+    .map((s) => s.params.joint);
+  assert.deepEqual(destroyJoints, ['leftShoulder']);
+
+  assert.equal(result.choreography_timeline.some((s) => s.verb === 'WORLD_MODIFIER'), true);
+  assert.equal(result.choreography_timeline.some((s) => s.verb === 'APPLY_FORCE'), true);
+  assert.equal(
+    result.choreography_timeline.some((s) => s.verb === 'CAMERA_FX' && s.params.effect === 'RED_FLASH'),
+    false
   );
-  assert.equal(res.survived, true);
-  assert.equal(res.choreography_timeline.some((s) => s.verb === 'DESTROY_JOINT'), false);
+
+  const mutateStep = result.choreography_timeline.find((s) => s.verb === 'MUTATE_PART');
+  assert.ok(mutateStep);
+  assert.equal(mutateStep.params.scale_x, 0.25);
+  assert.equal(mutateStep.params.scale_y, 0.25);
+  assert.ok(mutateStep.params.explode_if_scale_above >= 999);
+
+  const particleTypes = result.choreography_timeline
+    .filter((s) => s.verb === 'EMIT_PARTICLES')
+    .map((s) => s.params.type);
+  assert.deepEqual(particleTypes, ['SPARK', 'ICE']);
+});
+
+test('sanitizeDirectorSchema keeps valid LLM timeline and throws loudly on missing timeline, taunt, or missing custom_prop on SPAWN_OBJECT', () => {
+  const withValidTimeline = JSON.stringify({
+    survived: true,
+    loophole_score: 64,
+    genie_taunt: 'Pinned under dragon scales and tethered to the rafters!',
+    loophole_explanation: 'Survived the dragon only as a shrunk ceiling piñata.',
+    choreography_timeline: [
+      { time_ms: 120, verb: 'MUTATE_PART', params: { part: 'all', scale_x: 0.25, scale_y: 0.25 } },
+      { time_ms: 240, verb: 'ATTACH_CONSTRAINT', params: { part: 'head', world_x: 480, world_y: 80, length: 40 } },
+      { time_ms: 360, verb: 'APPLY_FORCE', params: { target: 'torso', fx: 0.5, fy: 0.1 } }
+    ]
+  });
+
+  const kept = sanitizeDirectorSchema(withValidTimeline, 'I want a dragon');
+  assert.equal(kept.survived, true);
+  assert.deepEqual(
+    kept.choreography_timeline.map((s) => s.verb),
+    ['MUTATE_PART', 'ATTACH_CONSTRAINT', 'APPLY_FORCE']
+  );
+
+  // Missing choreography_timeline throws explicitly (no procedural fallback)
+  assert.throws(
+    () => sanitizeDirectorSchema(
+      '```json\n{"survived": true, "loophole_score": 72, "genie_taunt": "Tiny dragon!", "loophole_explanation": "Miniature annoyance"}\n```',
+      'I want a dragon'
+    ),
+    /empty or invalid choreography_timeline/i
+  );
+
+  // Missing genie_taunt throws explicitly
+  assert.throws(
+    () => sanitizeDirectorSchema(
+      JSON.stringify({
+        survived: true,
+        loophole_score: 70,
+        choreography_timeline: [{ time_ms: 100, verb: 'APPLY_FORCE', params: { target: 'torso', fx: 0.2, fy: -0.2 } }]
+      }),
+      'I want wings'
+    ),
+    /genie_taunt/i
+  );
+
+  // Non-Tetris SPAWN_OBJECT without runtime 16x16 custom_prop throws explicitly
+  assert.throws(
+    () => sanitizeDirectorSchema(
+      JSON.stringify({
+        survived: false,
+        loophole_score: 18,
+        genie_taunt: 'Crushed!',
+        choreography_timeline: [{ time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'ANVIL', x: 200, y: 200 } }]
+      }),
+      'I want an anvil'
+    ),
+    /custom_prop/i
+  );
+
+  // Tetris compound bodies do NOT require custom_prop
+  const tetrisOk = sanitizeDirectorSchema(
+    JSON.stringify({
+      survived: false,
+      loophole_score: 15,
+      genie_taunt: 'Geometric geometry blocks!',
+      choreography_timeline: [{ time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'TETRIS_L', x: 200, y: 200 } }]
+    }),
+    'I want to pass my exams'
+  );
+  assert.equal(tetrisOk.choreography_timeline[0].params.prop_type, 'TETRIS_L');
 });
 
 test('sanitizeDirectorSchema extracts embedded JSON and sanitizes unknown matrix characters', () => {
-  const messyOutput = `Sure, here is your result:\n{\n  "survived": false,\n  "loophole_score": 14,\n  "genie_taunt": "Crushed!",\n  "loophole_explanation": "Kinetic impact.",\n  "custom_prop": {\n    "name": "weird",\n    "palette": {".": null, "X": "#ff0000"},\n    "matrix": ["ZZZZ"]\n  }\n}\nHope you like it!`;
+  const messyOutput = `Sure, here is your result:\n{\n  "survived": false,\n  "loophole_score": 14,\n  "genie_taunt": "Crushed!",\n  "loophole_explanation": "Kinetic impact.",\n  "custom_prop": {\n    "name": "weird",\n    "palette": {".": null, "X": "#ff0000"},\n    "matrix": ["ZZZZXXXX"]\n  },\n  "choreography_timeline": [\n    {"time_ms": 120, "verb": "SPAWN_OBJECT", "params": {"prop_type": "CUSTOM_PROP", "x": 100, "y": 400}}\n  ]\n}\nHope you like it!`;
 
   const res = sanitizeDirectorSchema(messyOutput, 'I want a boulder');
   assert.equal(res.survived, false);
@@ -62,50 +199,898 @@ test('sanitizeDirectorSchema extracts embedded JSON and sanitizes unknown matrix
   }
 });
 
-test('synthesizeTopicScenario maps "I want a million bucks" to horned deer stampede', () => {
-  const scenario = synthesizeTopicScenario('I want a million bucks');
-  assert.equal(scenario.survived, false);
-  assert.equal(scenario.custom_prop.name, 'PROCEDURAL_HORNED_DEER');
-  assert.ok(scenario.choreography_timeline.some((s) => s.params?.prop_type === 'DEER'));
+test('interpretWishWithDirector rejects loudly on removed mock provider, unsupported providers, and missing API keys', async () => {
+  await assert.rejects(
+    () => interpretWishWithDirector('I want a dragon', 'mock'),
+    /Unsupported LLM provider "mock"/i
+  );
+
+  await assert.rejects(
+    () => interpretWishWithDirector('I want a sandwich', 'groq', { apiKey: '' }),
+    /Missing Groq API key/i
+  );
+
+  await assert.rejects(
+    () => interpretWishWithDirector('I want tea', 'mystery_cloud', {}),
+    /Unsupported LLM provider "mystery_cloud"/i
+  );
 });
 
-test('interpretWishWithDirector marks fallback cleanly and handles mock mode', async () => {
-  clearWishCache();
-  const mockRes = await interpretWishWithDirector('I want a dragon', 'mock');
-  assert.equal(mockRes.generation_source, 'procedural');
-  assert.equal(mockRes.fallback_used, false);
-
-  const missingKeyRes = await interpretWishWithDirector('I want a sandwich', 'groq', { apiKey: '' });
-  assert.equal(missingKeyRes.generation_source, 'procedural_fallback');
-  assert.equal(missingKeyRes.fallback_used, true);
-  clearWishCache();
-});
-
-test('interpretWishWithDirector marks malformed LLM JSON as procedural_fallback and avoids caching it', async () => {
-  clearWishCache();
+test('interpretWishWithDirector configures cloud token limits (2048), chains ollama_weak through 2-stage pipeline, and executes fresh generation without caching or fallbacks', async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => ({
-    ok: true,
-    json: async () => ({ response: 'not valid json at all!' }),
-    text: async () => 'not valid json'
-  });
+  const capturedCalls = [];
 
   try {
-    const res = await interpretWishWithDirector('I want a telescope', 'ollama_strong', {
-      endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'qwen2.5:7b'
-    });
-    assert.equal(res.generation_source, 'procedural_fallback');
-    assert.equal(res.fallback_used, true);
+    // 1. ollama_weak chains Stage 1 (llama3.2:3b) -> Stage 2 (llama3.2:3b) cleanly on every call
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      capturedCalls.push({ url, body });
+      if (body.options?.num_predict === 450) {
+        return {
+          ok: true,
+          json: async () => ({
+            response: JSON.stringify({
+              survived: true,
+              loophole_score: 66,
+              genie_taunt: 'Shrunk to toy size!',
+              loophole_explanation: 'Quarter-scale curse.',
+              prop_visual_spec: 'Toy car trap',
+              anim_style: 'WALK_BOUNCE',
+              animation_script: 'Act 1: Toy car enters from x=80. Act 2: Shrinks player to 0.25x. Act 3: Encages.'
+            })
+          }),
+          text: async () => ''
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify({
+            custom_prop: {
+              name: 'TOY_CAR',
+              anim_style: 'WALK_BOUNCE',
+              palette: { '.': null, R: '#ef4444' },
+              matrix: Array(16).fill('....RRRRRRRR....')
+            },
+            choreography_timeline: [
+              { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 80, y: 420 } },
+              { time_ms: 300, verb: 'MUTATE_PART', params: { part: 'all', scale_x: 0.25, scale_y: 0.25 } }
+            ]
+          })
+        }),
+        text: async () => ''
+      };
+    };
 
-    // Second call should not hit a poisoned cache entry
-    const res2 = await interpretWishWithDirector('I want a telescope', 'ollama_strong', {
+    const first = await interpretWishWithDirector('I want a sports car', 'ollama_weak', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'qwen2.5:7b'
+      ollamaStrongModel: 'qwen2.5:7b',
+      ollamaWeakModel: 'llama3.2:3b'
     });
-    assert.equal(Boolean(res2.from_cache), false);
+    const second = await interpretWishWithDirector('I want a sports car', 'ollama_weak', {
+      endpoint: 'http://127.0.0.1:11434',
+      ollamaStrongModel: 'qwen2.5:7b',
+      ollamaWeakModel: 'llama3.2:3b'
+    });
+    assert.equal(capturedCalls.length, 4);
+    assert.equal(capturedCalls[0].body.model, 'llama3.2:3b');
+    assert.equal(first.stage1_model, 'llama3.2:3b');
+    assert.equal(capturedCalls[0].body.options.num_predict, 450);
+    assert.equal(capturedCalls[0].body.options.temperature, 0.85);
+    assert.equal(capturedCalls[1].body.model, 'llama3.2:3b');
+    assert.equal(capturedCalls[1].body.options.num_predict, 1400);
+    assert.equal(capturedCalls[1].body.options.temperature, 0.7);
+    assert.notEqual(capturedCalls[0].body.options.seed, capturedCalls[2].body.options.seed);
+    assert.equal(first.generation_source, 'local_llm');
+    assert.equal(first.pipeline, 'dual_stage');
+    assert.equal(first.from_cache, undefined);
+    assert.equal(second.from_cache, undefined);
+    assert.equal(first.fallback_used, undefined);
+
+    // 2. Groq max_tokens: 2048
+    capturedCalls.length = 0;
+    globalThis.fetch = async (url, opts) => {
+      capturedCalls.push({ url, body: JSON.parse(opts.body) });
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                survived: true,
+                loophole_score: 62,
+                genie_taunt: 'Flooded in pyrite foil!',
+                loophole_explanation: 'Surrounded by useless glitter.',
+                choreography_timeline: [
+                  { time_ms: 100, verb: 'EMIT_PARTICLES', params: { type: 'GOLD', x: 480, y: 200, count: 160 } }
+                ]
+              })
+            }
+          }]
+        }),
+        text: async () => ''
+      };
+    };
+    const groqRes = await interpretWishWithDirector('I want gold', 'groq', { apiKey: 'test-groq-key' });
+    assert.equal(groqRes.generation_source, 'groq');
+    assert.equal(groqRes.fallback_used, undefined);
+    assert.equal(capturedCalls[0].body.max_tokens, 2048);
+    assert.equal(capturedCalls[0].body.temperature, 0.9);
+
+    // 3. Gemini maxOutputTokens: 2048
+    capturedCalls.length = 0;
+    globalThis.fetch = async (url, opts) => {
+      capturedCalls.push({ url, body: JSON.parse(opts.body) });
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: '{"survived": true, "loophole_score": 65, "genie_taunt": "Tiny wax wings!", "choreography_timeline": [{"time_ms": 100, "verb": "APPLY_FORCE", "params": {"target": "torso", "fx": 0.2, "fy": -0.3}}]}' }] } }]
+        }),
+        text: async () => ''
+      };
+    };
+    const geminiRes = await interpretWishWithDirector('I want wings', 'gemini', { apiKey: 'test-gemini-key' });
+    assert.equal(geminiRes.generation_source, 'gemini');
+    assert.equal(geminiRes.fallback_used, undefined);
+    assert.equal(capturedCalls[0].body.generationConfig.maxOutputTokens, 2048);
+    assert.equal(capturedCalls[0].body.generationConfig.temperature, 0.9);
+    assert.ok(capturedCalls[0].body.systemInstruction?.parts?.[0]?.text.includes('choreography_timeline'));
+
+    // 4. Malformed Stage 1 JSON on ollama_weak rejects cleanly without fallback
+    globalThis.fetch = async () => ({
+      ok: true,
+      json: async () => ({ response: 'not valid json at all!' }),
+      text: async () => 'not valid json'
+    });
+    await assert.rejects(
+      () => interpretWishWithDirector('I want a telescope', 'ollama_weak', {
+        endpoint: 'http://127.0.0.1:11434',
+        ollamaStrongModel: 'qwen2.5:7b',
+        ollamaWeakModel: 'llama3.2:3b'
+      }),
+      /Ollama Stage 1/i
+    );
   } finally {
     globalThis.fetch = originalFetch;
-    clearWishCache();
   }
+});
+
+test('sanitizeDirectorSchema validates custom_prop hex colors, anim_style deformations, and preserves 0.25x MUTATE_PART shrink', () => {
+  const dirtyPaletteAndMutate = JSON.stringify({
+    survived: true,
+    loophole_score: 72,
+    genie_taunt: 'Microscopic souvenir curse!',
+    loophole_explanation: 'Shrunk to 0.25x with a cursed souvenir pin.',
+    custom_prop: {
+      name: 'badge',
+      anim_style: 'spin_saw',
+      palette: { '.': null, ' ': null, 'X': 'javascript:alert(1)', 'G': '#00ffaa' },
+      matrix: ['XG.             ']
+    },
+    choreography_timeline: [
+      { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 80, y: 420, anim_style: 'chomp' } },
+      { time_ms: 150, verb: 'PROP_BEHAVIOR', params: { target: 'LAST_SPAWNED', behavior: 'ORBIT_PLAYER', anim_style: 'BOGUS_MODE' } },
+      { time_ms: 200, verb: 'MUTATE_PART', params: { part: 'head', scale_x: 0.25, scale_y: 0.25 } }
+    ]
+  });
+
+  const sanitized = sanitizeDirectorSchema(dirtyPaletteAndMutate, 'I want a shiny badge');
+  assert.equal(sanitized.custom_prop.palette['.'], null);
+  assert.equal(sanitized.custom_prop.palette[' '], null);
+  assert.equal(sanitized.custom_prop.palette['X'], '#ffd166');
+  assert.equal(sanitized.custom_prop.palette['G'], '#00ffaa');
+  assert.equal(sanitized.custom_prop.anim_style, 'SPIN_SAW');
+
+  assert.equal(sanitized.choreography_timeline[0].params.anim_style, 'CHOMP');
+  assert.equal(sanitized.choreography_timeline[1].params.anim_style, undefined);
+
+  const mutStep = sanitized.choreography_timeline.find((s) => s.verb === 'MUTATE_PART');
+  assert.ok(mutStep);
+  assert.equal(mutStep.params.scale_x, 0.25);
+  assert.equal(mutStep.params.scale_y, 0.25);
+});
+
+test('sanitizeDirectorSchema extracts JSON past stray braces, normalizes verbs/aliases, and strips lethal floor/spike modifiers on survived:true', () => {
+  const messyWithStrayBraces = `Thinking: {ignore this draft} Here is the output:
+{"survived": true, "loophole_score": 69, "genie_taunt": "Zero-G black hole spin!", "loophole_explanation": "Survived without floor removal or ceiling spikes.", "choreography_timeline": [
+  {"verb": "world_modifier", "params": {"type": "CEILING_SPIKES"}},
+  {"verb": "WORLD_MODIFIER", "params": {"modifier": "DELETE_FLOOR"}},
+  {"verb": "WORLD_MODIFIER", "params": {"modifier": "BLACK_HOLE", "x": 480, "y": 240}},
+  {"verb": "emit_particles", "params": {"particle_type": "acid", "x": 480, "y": 200, "count": 90}}
+]} Trailing note: {not json}`;
+
+  const res = sanitizeDirectorSchema(messyWithStrayBraces, 'I want zero gravity');
+  assert.equal(res.survived, true);
+  assert.deepEqual(
+    res.choreography_timeline.map((s) => [s.verb, s.params.modifier || s.params.type]),
+    [
+      ['WORLD_MODIFIER', 'BLACK_HOLE'],
+      ['EMIT_PARTICLES', 'WATER']
+    ]
+  );
+});
+
+test('Stage 1 & Stage 2 prompt builders enforce 2-stage literal twist & compiler rules', () => {
+  assert.equal(STAGE1_WISH_TWISTER_PROMPT, STAGE1_TWISTER_PROMPT_TEMPLATE);
+  assert.equal(STAGE2_ANIMATION_COMPILER_PROMPT, STAGE2_COMPILER_PROMPT_TEMPLATE);
+  assert.match(STAGE1_WISH_TWISTER_PROMPT, /prop_visual_spec/);
+  assert.match(STAGE1_WISH_TWISTER_PROMPT, /animation_script/);
+  assert.match(STAGE1_WISH_TWISTER_PROMPT, /\(480, 90\)/);
+  const s1Sys = populateStage1Prompt({ name: 'Djinn X', role: 'Chaos', personaPrompt: 'Twisted!', maxWishes: 4 }, 2, 4);
+  assert.match(s1Sys, /Djinn X/);
+  assert.match(s1Sys, /2 of 4/);
+
+  assert.match(STAGE2_ANIMATION_COMPILER_PROMPT, /matrix_frame2/);
+  assert.match(STAGE2_ANIMATION_COMPILER_PROMPT, /6 to 10 timed events/);
+  const s2Prompt = buildStage2CompilerPrompt('I want a falcon', {
+    survived: true,
+    prop_visual_spec: 'Golden clockwork falcon',
+    anim_style: 'FLAP_WINGS',
+    animation_script: 'Act 1: Swoops from x=880. Act 2: Orbits head.'
+  }, 42);
+  assert.match(s2Prompt, /NON-LETHAL TORMENT/);
+  assert.match(s2Prompt, /Golden clockwork falcon/);
+  assert.match(s2Prompt, /FLAP_WINGS/);
+  assert.match(s2Prompt, /Swoops from x=880/);
+  assert.match(s2Prompt, /TWIST SEED: 42/);
+});
+
+test('Dual-stage ollama_strong runs Strong Stage 1 -> Weak Stage 2 cleanly without cache', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const rowA = '....AAAAAAAA....';
+  const rowB = '....BBBBBBBB....';
+
+  try {
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      calls.push({ url, body });
+      if (body.model === 'qwen2.5:7b') {
+        return {
+          ok: true,
+          json: async () => ({
+            response: JSON.stringify({
+              survived: true,
+              loophole_score: 74,
+              genie_taunt: 'Granted: one shrieking wind-up peacock!',
+              loophole_explanation: 'Literal golden feathers without real wealth.',
+              voice_pitch: 1.15,
+              prop_visual_spec: 'Cyan-and-gold clockwork peacock',
+              anim_style: 'FLAP_WINGS',
+              animation_script: 'Act 1 (0-500ms): Enters from x=80. Act 2 (500-2200ms): Orbits & shrinks player to 0.25x. Act 3: Encages player in feathers.'
+            })
+          }),
+          text: async () => ''
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify({
+            custom_prop: {
+              name: 'CLOCKWORK_PEACOCK',
+              scale: 4,
+              mass: 65,
+              anim_style: 'FLAP_WINGS',
+              palette: { '.': null, A: '#f59e0b', B: '#06b6d4' },
+              matrix: Array(16).fill(rowA),
+              matrix_frame2: Array(16).fill(rowB)
+            },
+            choreography_timeline: [
+              { time_ms: 80, verb: 'CAMERA_FX', params: { effect: 'ZOOM_ON_PLAYER', duration_ms: 600 } },
+              { time_ms: 250, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 80, y: 410, vx: 7, vy: -2 } },
+              { time_ms: 600, verb: 'PROP_BEHAVIOR', params: { target: 'LAST_SPAWNED', behavior: 'ORBIT_PLAYER', radius: 95, duration_ms: 2000 } },
+              { time_ms: 1200, verb: 'MUTATE_PART', params: { part: 'all', scale_x: 0.25, scale_y: 0.25 } },
+              { time_ms: 1900, verb: 'WORLD_MODIFIER', params: { modifier: 'GRAVITY', gravity_y: -0.4, duration_ms: 1100 } },
+              { time_ms: 2600, verb: 'ARENA_HAZARD', params: { hazard: 'ENCAGE_PLAYER' } }
+            ]
+          })
+        }),
+        text: async () => ''
+      };
+    };
+
+    const run1 = await interpretWishWithDirector('I want a peacock', 'ollama_strong', {
+      endpoint: 'http://127.0.0.1:11434',
+      ollamaStrongModel: 'qwen2.5:7b',
+      ollamaWeakModel: 'llama3.2:3b'
+    });
+    const run2 = await interpretWishWithDirector('I want a peacock', 'ollama_strong', {
+      endpoint: 'http://127.0.0.1:11434',
+      ollamaStrongModel: 'qwen2.5:7b',
+      ollamaWeakModel: 'llama3.2:3b'
+    });
+
+    assert.equal(calls.length, 4);
+    // Stage 1 assertions
+    assert.equal(calls[0].body.model, 'qwen2.5:7b');
+    assert.equal(calls[0].body.options.num_predict, 450);
+    assert.equal(calls[0].body.options.temperature, 0.85);
+    // Stage 2 assertions
+    assert.equal(calls[1].body.model, 'llama3.2:3b');
+    assert.equal(calls[1].body.options.num_predict, 1400);
+    assert.equal(calls[1].body.options.temperature, 0.7);
+    assert.match(calls[1].body.prompt, /Cyan-and-gold clockwork peacock/);
+    assert.match(calls[1].body.prompt, /Orbits & shrinks player/);
+    assert.notEqual(calls[0].body.options.seed, calls[2].body.options.seed);
+
+    assert.equal(run1.generation_source, 'local_llm');
+    assert.equal(run1.pipeline, 'dual_stage');
+    assert.equal(run1.stage1_model, 'qwen2.5:7b');
+    assert.equal(run1.stage2_model, 'llama3.2:3b');
+    assert.equal(run1.survived, true);
+    assert.equal(run1.loophole_score, 74);
+    assert.equal(run1.genie_taunt, 'Granted: one shrieking wind-up peacock!');
+    assert.equal(run1.voice_pitch, 1.15);
+    assert.equal(run1.custom_prop.name, 'CLOCKWORK_PEACOCK');
+    assert.equal(run1.custom_prop.anim_style, 'FLAP_WINGS');
+    assert.equal(run1.custom_prop.matrix[0], rowA);
+    assert.equal(run1.custom_prop.matrix_frame2[0], rowB);
+    assert.equal(run1.choreography_timeline.length, 6);
+    assert.equal(run2.from_cache, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Dual-stage ollama retries Stage 2 on strongModel (A2), and fails loudly without procedural fallbacks when both Stage 2 models or Stage 1 fail', async () => {
+  const originalFetch = globalThis.fetch;
+
+  try {
+    // 1. Weak Stage 2 HTTP 500 retries on qwen2.5:7b successfully when brainModel compiles choreography
+    let qwenRetryCalls = 0;
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.model === 'llama3.2:3b') {
+        return { ok: false, status: 500, text: async () => 'Weak model busy' };
+      }
+      qwenRetryCalls++;
+      if (qwenRetryCalls === 1) {
+        return {
+          ok: true,
+          json: async () => ({
+            response: JSON.stringify({
+              survived: true,
+              loophole_score: 77,
+              genie_taunt: 'Stage 1 survives retry!',
+              loophole_explanation: 'Recovered on Stage 2 retry.',
+              prop_visual_spec: 'Iron bell',
+              anim_style: 'PULSE_GLOW',
+              animation_script: 'Act 1: Enter. Act 2: Ring. Act 3: Cage.'
+            })
+          }),
+          text: async () => ''
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify({
+            custom_prop: {
+              name: 'IRON_BELL',
+              palette: { '.': null, S: '#94a3b8' },
+              matrix: Array(16).fill('....SSSSSSSS....')
+            },
+            choreography_timeline: [
+              { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 850, y: 420 } },
+              { time_ms: 400, verb: 'ARENA_HAZARD', params: { hazard: 'ENCAGE_PLAYER' } }
+            ]
+          })
+        }),
+        text: async () => ''
+      };
+    };
+
+    const recovered = await interpretWishWithDirector('I want a bell', 'ollama_strong', {
+      endpoint: 'http://127.0.0.1:11434',
+      ollamaStrongModel: 'qwen2.5:7b',
+      ollamaWeakModel: 'llama3.2:3b'
+    });
+    assert.equal(qwenRetryCalls, 2);
+    assert.equal(recovered.stage2_model, 'qwen2.5:7b');
+    assert.equal(recovered.custom_prop.name, 'IRON_BELL');
+
+    // 2. Weak Stage 2 omits custom_prop on SPAWN_OBJECT -> triggers A2 retry on qwen2.5:7b and recovers
+    qwenRetryCalls = 0;
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.model === 'llama3.2:3b') {
+        return {
+          ok: true,
+          json: async () => ({
+            response: JSON.stringify({
+              choreography_timeline: [
+                { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'MISSING_PROP', x: 100, y: 400 } }
+              ]
+            })
+          }),
+          text: async () => ''
+        };
+      }
+      qwenRetryCalls++;
+      if (qwenRetryCalls === 1) {
+        return {
+          ok: true,
+          json: async () => ({
+            response: JSON.stringify({
+              survived: false,
+              loophole_score: 18,
+              genie_taunt: 'Stage 1 taunt!',
+              loophole_explanation: 'Strong Stage 2 compiles sprite.'
+            })
+          }),
+          text: async () => ''
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify({
+            custom_prop: makeTestCustomProp('COMPILED_SPRITE', 'CHOMP'),
+            choreography_timeline: [
+              { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 850, y: 420 } }
+            ]
+          })
+        }),
+        text: async () => ''
+      };
+    };
+
+    const recoveredCustom = await interpretWishWithDirector('I want a mimic', 'ollama_strong', {
+      endpoint: 'http://127.0.0.1:11434',
+      ollamaStrongModel: 'qwen2.5:7b',
+      ollamaWeakModel: 'llama3.2:3b'
+    });
+    assert.equal(qwenRetryCalls, 2);
+    assert.equal(recoveredCustom.stage2_model, 'qwen2.5:7b');
+    assert.equal(recoveredCustom.custom_prop.name, 'COMPILED_SPRITE');
+
+    // 3. Stage 2 HTTP 500 on both weak and brain retry -> throws loudly (3 calls attempted: Stage1, Stage2 weak, Stage2 strong)
+    let stageCalls = 0;
+    globalThis.fetch = async (url, opts) => {
+      stageCalls++;
+      const body = JSON.parse(opts.body);
+      if (body.model === 'qwen2.5:7b' && !body.system.includes('Animation Compiler') && !body.system.includes('Stage 2')) {
+        return {
+          ok: true,
+          json: async () => ({
+            response: JSON.stringify({
+              survived: true,
+              loophole_score: 79,
+              genie_taunt: 'Stage 1 Judge Taunt!',
+              loophole_explanation: 'Survived via Stage 1 wordplay.',
+              voice_pitch: 0.92,
+              prop_visual_spec: 'Tiny iron trophy',
+              anim_style: 'PULSE_GLOW',
+              animation_script: 'Act 1: Enter left. Act 2: Orbit. Act 3: Encage.'
+            })
+          }),
+          text: async () => ''
+        };
+      }
+      return {
+        ok: false,
+        status: 500,
+        text: async () => 'Model overloaded'
+      };
+    };
+
+    await assert.rejects(
+      () => interpretWishWithDirector('I want a dragon', 'ollama_strong', {
+        endpoint: 'http://127.0.0.1:11434',
+        ollamaStrongModel: 'qwen2.5:7b',
+        ollamaWeakModel: 'llama3.2:3b'
+      }),
+      /Ollama Stage 2/i
+    );
+    assert.equal(stageCalls, 3);
+
+    // 4. Stage 2 malformed/empty timeline on both models -> throws loudly without procedural fallback
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.model === 'qwen2.5:7b' && !body.system.includes('Stage 2')) {
+        return {
+          ok: true,
+          json: async () => ({
+            response: JSON.stringify({
+              survived: false,
+              loophole_score: 16,
+              genie_taunt: 'Stage 1 lethal verdict!',
+              loophole_explanation: 'Bad timeline follows.'
+            })
+          }),
+          text: async () => ''
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({ response: '{"choreography_timeline": [{"verb": "BOGUS_VERB"}]}' }),
+        text: async () => ''
+      };
+    };
+
+    await assert.rejects(
+      () => interpretWishWithDirector('I want immortality', 'ollama_strong', {
+        endpoint: 'http://127.0.0.1:11434',
+        ollamaStrongModel: 'qwen2.5:7b',
+        ollamaWeakModel: 'llama3.2:3b'
+      }),
+      /Ollama Stage 2/i
+    );
+
+    // 5. Stage 1 unparseable -> skips Stage 2 completely (only 1 fetch!) & throws loudly
+    let stage1OnlyCalls = 0;
+    globalThis.fetch = async () => {
+      stage1OnlyCalls++;
+      return {
+        ok: true,
+        json: async () => ({ response: 'not valid json!' }),
+        text: async () => ''
+      };
+    };
+
+    await assert.rejects(
+      () => interpretWishWithDirector('I want a telescope', 'ollama_strong', {
+        endpoint: 'http://127.0.0.1:11434',
+        ollamaStrongModel: 'qwen2.5:7b',
+        ollamaWeakModel: 'llama3.2:3b'
+      }),
+      /Ollama Stage 1/i
+    );
+    assert.equal(stage1OnlyCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('sanitizeDirectorSchema auto-generates 16x16 matrix_frame2 when omitted unless anim_style is NONE', () => {
+  const row = '....AAAAAAAA....';
+  const withAnim = sanitizeDirectorSchema({
+    survived: true,
+    loophole_score: 70,
+    genie_taunt: 'Ribbit!',
+    loophole_explanation: 'Hopping cursed frog.',
+    custom_prop: {
+      name: 'AUTO_F2_PROP',
+      anim_style: 'WALK_BOUNCE',
+      palette: { '.': null, A: '#10b981' },
+      matrix: Array(16).fill(row)
+    },
+    choreography_timeline: [
+      { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 80, y: 420 } }
+    ]
+  }, 'I want a frog');
+
+  assert.equal(Array.isArray(withAnim.custom_prop.matrix_frame2), true);
+  assert.equal(withAnim.custom_prop.matrix_frame2.length, 16);
+  for (const r of withAnim.custom_prop.matrix_frame2) {
+    assert.equal(r.length, 16);
+    assert.match(r, /^[.A]{16}$/);
+  }
+  assert.notDeepEqual(withAnim.custom_prop.matrix_frame2, withAnim.custom_prop.matrix);
+
+  const staticProp = sanitizeDirectorSchema({
+    survived: true,
+    loophole_score: 70,
+    genie_taunt: 'Just a brick!',
+    loophole_explanation: 'Immobile masonry.',
+    custom_prop: {
+      name: 'STATIC_PROP',
+      anim_style: 'NONE',
+      palette: { '.': null, A: '#10b981' },
+      matrix: Array(16).fill(row)
+    },
+    choreography_timeline: [
+      { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 80, y: 420 } }
+    ]
+  }, 'I want a brick');
+
+  assert.equal(staticProp.custom_prop.anim_style, 'NONE');
+  assert.equal(staticProp.custom_prop.matrix_frame2, undefined);
+});
+
+test('Hybrid mode runs Stage 1 locally (qwen2.5:7b) + Stage 2 on Groq llama-3.1-8b-instant and falls back to local llama3.2:3b when offline or errored', async () => {
+  const originalFetch = globalThis.fetch;
+  const origNavDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const calls = [];
+  const row = '....GGGGGGGG....';
+
+  try {
+    // 1. Online + Groq key -> Stage 1 local Ollama, Stage 2 Groq llama-3.1-8b-instant
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      calls.push({ url, body });
+      if (url.includes('api.groq.com')) {
+        return {
+          ok: true,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  custom_prop: {
+                    name: 'GROQ_COMPILED_LAMP',
+                    anim_style: 'PULSE_GLOW',
+                    palette: { '.': null, G: '#ffd166' },
+                    matrix: Array(16).fill(row)
+                  },
+                  choreography_timeline: [
+                    { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 860, y: 420 } },
+                    { time_ms: 400, verb: 'PROP_BEHAVIOR', params: { target: 'LAST_SPAWNED', behavior: 'ORBIT_PLAYER', radius: 90 } }
+                  ]
+                })
+              }
+            }]
+          }),
+          text: async () => ''
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify({
+            survived: true,
+            loophole_score: 71,
+            genie_taunt: 'Stage 1 local twist!',
+            loophole_explanation: 'Hybrid offline-cost brain + instant animator.',
+            prop_visual_spec: 'Golden genie lamp',
+            anim_style: 'PULSE_GLOW',
+            animation_script: 'Act 1: Enter right. Act 2: Orbit player.'
+          })
+        }),
+        text: async () => ''
+      };
+    };
+
+    const onlineHybrid = await interpretWishWithDirector('I want a lamp', 'ollama_strong', {
+      endpoint: 'http://127.0.0.1:11434',
+      ollamaStrongModel: 'qwen2.5:7b',
+      ollamaWeakModel: 'llama3.2:3b',
+      ollamaStage2Mode: 'hybrid_groq',
+      groqApiKey: 'gsk_test_hybrid'
+    });
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0].url.includes('/api/generate'));
+    assert.equal(calls[0].body.model, 'qwen2.5:7b');
+    assert.ok(calls[1].url.includes('api.groq.com/openai/v1/chat/completions'));
+    assert.equal(calls[1].body.model, 'llama-3.1-8b-instant');
+    assert.equal(onlineHybrid.pipeline, 'hybrid_groq');
+    assert.equal(onlineHybrid.stage1_model, 'qwen2.5:7b');
+    assert.equal(onlineHybrid.stage2_model, 'groq:llama-3.1-8b-instant');
+    assert.equal(onlineHybrid.custom_prop.name, 'GROQ_COMPILED_LAMP');
+
+    // 2. Groq Stage 2 HTTP 500 -> automatic fallback to local llama3.2:3b
+    calls.length = 0;
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      calls.push({ url, body });
+      if (url.includes('api.groq.com')) {
+        return { ok: false, status: 500, text: async () => 'Groq offline' };
+      }
+      if (body.model === 'llama3.2:3b') {
+        return {
+          ok: true,
+          json: async () => ({
+            response: JSON.stringify({
+              custom_prop: {
+                name: 'LOCAL_FALLBACK_LAMP',
+                anim_style: 'PULSE_GLOW',
+                palette: { '.': null, G: '#ffd166' },
+                matrix: Array(16).fill(row)
+              },
+              choreography_timeline: [
+                { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 80, y: 420 } }
+              ]
+            })
+          }),
+          text: async () => ''
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify({
+            survived: true,
+            loophole_score: 73,
+            genie_taunt: 'Local fallback lamp!',
+            loophole_explanation: 'Recovered locally.'
+          })
+        }),
+        text: async () => ''
+      };
+    };
+
+    const groqErrFallback = await interpretWishWithDirector('I want a lamp', 'ollama_strong', {
+      endpoint: 'http://127.0.0.1:11434',
+      ollamaStrongModel: 'qwen2.5:7b',
+      ollamaWeakModel: 'llama3.2:3b',
+      ollamaStage2Mode: 'hybrid_groq',
+      groqApiKey: 'gsk_test_hybrid'
+    });
+    assert.equal(calls.length, 3);
+    assert.equal(groqErrFallback.pipeline, 'dual_stage');
+    assert.equal(groqErrFallback.stage2_model, 'llama3.2:3b');
+    assert.equal(groqErrFallback.custom_prop.name, 'LOCAL_FALLBACK_LAMP');
+
+    // 3. Offline (navigator.onLine === false) -> skips Groq completely & uses local llama3.2:3b
+    if (!origNavDescriptor || origNavDescriptor.configurable) {
+      Object.defineProperty(globalThis, 'navigator', {
+        value: { onLine: false },
+        configurable: true,
+        writable: true
+      });
+      calls.length = 0;
+      const offlineHybrid = await interpretWishWithDirector('I want a lamp', 'ollama_strong', {
+        endpoint: 'http://127.0.0.1:11434',
+        ollamaStrongModel: 'qwen2.5:7b',
+        ollamaWeakModel: 'llama3.2:3b',
+        ollamaStage2Mode: 'hybrid_groq',
+        groqApiKey: 'gsk_test_hybrid'
+      });
+      assert.equal(calls.length, 2);
+      assert.equal(calls.some((c) => c.url.includes('api.groq.com')), false);
+      assert.equal(offlineHybrid.pipeline, 'dual_stage');
+      assert.equal(offlineHybrid.stage2_model, 'llama3.2:3b');
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (origNavDescriptor) {
+      Object.defineProperty(globalThis, 'navigator', origNavDescriptor);
+    } else {
+      delete globalThis.navigator;
+    }
+  }
+});
+
+test('interpretWishWithDirector aborts cleanly on caller signal, URL-encodes Gemini key, never caches identical wishes, and reconciles score vs survived', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    // 1. Score reconciled to survived boolean
+    const contradictoryDead = sanitizeStage1Output(JSON.stringify({
+      survived: false,
+      loophole_score: 98,
+      genie_taunt: 'Fatal despite high score',
+      loophole_explanation: 'Killed.',
+      animation_script: 'Act 1: smash'
+    }), 'I want gold');
+    assert.equal(contradictoryDead.survived, false);
+    assert.ok(contradictoryDead.loophole_score < 50);
+
+    const contradictoryAlive = sanitizeDirectorSchema({
+      survived: true,
+      loophole_score: 10,
+      genie_taunt: 'Harmless despite low score',
+      loophole_explanation: 'Survived.',
+      choreography_timeline: [{ time_ms: 0, verb: 'SPAWN_OBJECT', params: { prop_type: 'TETRIS_O', x: 100, y: 400 } }]
+    }, 'I want a tiny pebble politely');
+    assert.equal(contradictoryAlive.survived, true);
+    assert.ok(contradictoryAlive.loophole_score >= 50);
+
+    // 2. Identical wishes never bypass live LLM calls even if useWishCache option is passed
+    let fetchCount = 0;
+    globalThis.fetch = async (_url, opts) => {
+      fetchCount++;
+      const body = JSON.parse(opts.body);
+      if (body.model === 'qwen2.5:7b') {
+        return {
+          ok: true,
+          json: async () => ({
+            response: JSON.stringify({
+              survived: true,
+              loophole_score: 68,
+              genie_taunt: 'Fresh runtime spoon!',
+              loophole_explanation: 'Generated live.'
+            })
+          }),
+          text: async () => ''
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify({
+            custom_prop: makeTestCustomProp('SILVER_SPOON', 'PULSE_GLOW'),
+            choreography_timeline: [{ time_ms: 0, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 100, y: 400 } }]
+          })
+        }),
+        text: async () => ''
+      };
+    };
+    const res1 = await interpretWishWithDirector('I want a silver spoon', 'ollama_strong', {
+      useWishCache: true
+    });
+    const res2 = await interpretWishWithDirector('I want a silver spoon', 'ollama_strong', {
+      useWishCache: true
+    });
+    assert.equal(fetchCount, 4);
+    assert.equal(res1.from_cache, undefined);
+    assert.equal(res2.from_cache, undefined);
+
+    // 3. Gemini URL-encodes apiKey cleanly
+    let capturedUrl = '';
+    globalThis.fetch = async (url) => {
+      capturedUrl = url;
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  survived: true,
+                  loophole_score: 75,
+                  genie_taunt: 'Encoded!',
+                  loophole_explanation: 'Safe.',
+                  custom_prop: makeTestCustomProp('HERBAL_TEA_CUP', 'PULSE_GLOW'),
+                  choreography_timeline: [{ time_ms: 0, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 200, y: 400 } }]
+                })
+              }]
+            }
+          }]
+        }),
+        text: async () => ''
+      };
+    };
+    await interpretWishWithDirector('I want tea', 'gemini', { apiKey: 'AIza+key/with=chars&more' });
+    assert.ok(capturedUrl.includes('AIza%2Bkey%2Fwith%3Dchars%26more'));
+
+    // 4. Caller AbortSignal throws AbortError cleanly
+    const abortCtrl = new AbortController();
+    globalThis.fetch = async (_url, opts) => new Promise((_resolve, reject) => {
+      opts.signal.addEventListener('abort', () => {
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        reject(err);
+      }, { once: true });
+      abortCtrl.abort();
+    });
+    await assert.rejects(
+      () => interpretWishWithDirector('I want a yacht', 'ollama_strong', {
+        endpoint: 'http://127.0.0.1:11434',
+        signal: abortCtrl.signal
+      }),
+      (err) => err?.name === 'AbortError'
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Regression: invisible custom_prop matrices (<4 visible pixels) are rejected and survived:true remaps lethal ARENA_HAZARDs', () => {
+  // 1. Invisible custom_prop (<4 non-dot pixels) is rejected
+  const blankPropJson = JSON.stringify({
+    survived: false,
+    loophole_score: 10,
+    genie_taunt: 'Nothingness!',
+    loophole_explanation: 'Invisible trap.',
+    custom_prop: {
+      name: 'GHOST_TRAP',
+      palette: { '.': null, X: '#ff0000' },
+      matrix: ['ZZZZ', '..X.']
+    },
+    choreography_timeline: [
+      { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 100, y: 400 } }
+    ]
+  });
+  assert.throws(
+    () => sanitizeDirectorSchema(blankPropJson, 'I want a ghost'),
+    /without a valid 16x16 custom_prop/i
+  );
+
+  // 2. survived:true remaps FLOOD_LAVA, FLOOD_ACID, and ACID_RAIN to safe hazards
+  const survivedHazardsJson = JSON.stringify({
+    survived: true,
+    loophole_score: 72,
+    genie_taunt: 'Soaked in gold and water!',
+    loophole_explanation: 'Non-lethal hazard.',
+    choreography_timeline: [
+      { time_ms: 100, verb: 'ARENA_HAZARD', params: { hazard: 'FLOOD_LAVA', duration_ms: 1500 } },
+      { time_ms: 300, verb: 'ARENA_HAZARD', params: { hazard: 'FLOOD_ACID', duration_ms: 1500 } },
+      { time_ms: 500, verb: 'ARENA_HAZARD', params: { hazard: 'ACID_RAIN', duration_ms: 1500 } }
+    ]
+  });
+  const sanitized = sanitizeDirectorSchema(survivedHazardsJson, 'I want a pool');
+  assert.equal(sanitized.choreography_timeline[0].params.hazard, 'FLOOD_GOLD');
+  assert.equal(sanitized.choreography_timeline[1].params.hazard, 'FLOOD_WATER');
+  assert.equal(sanitized.choreography_timeline[2].params.hazard, 'FLOOD_WATER');
+  assert.equal(sanitized.choreography_timeline[0].params.nonLethal, true);
 });
