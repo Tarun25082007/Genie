@@ -72,7 +72,7 @@ npm run build    # Build optimized production bundle to dist/
 npm run preview  # Serve production build locally
 ```
 
-On Windows, double-clicking `PLAY_GENIE.bat` (or running `start-genie.bat`) checks Node.js, installs missing packages, opens `http://localhost:3000`, and starts the dev server (`stop-genie.bat` cleanly stops it).
+On Windows, double-clicking `PLAY_GENIE.bat` (or running `start-genie.bat` / `start-genie.ps1`) checks Node.js, installs missing packages, opens `http://localhost:3000`, and starts the dev server (`stop-genie.bat` cleanly stops it).
 
 ---
 
