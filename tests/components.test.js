@@ -26,7 +26,7 @@ test.after(async () => {
   }
 });
 
-test('WishInputBar renders presets, wish counter, and execution banner cleanly via SSR', async () => {
+test('WishInputBar renders wish counter, input, and execution banner without premade presets via SSR', async () => {
   const vite = await getVite();
   const { default: WishInputBar } = await vite.ssrLoadModule('/src/components/WishInputBar.jsx');
   const { THEME_SETS } = await vite.ssrLoadModule('/src/data/themes.js');
@@ -42,7 +42,7 @@ test('WishInputBar renders presets, wish counter, and execution banner cleanly v
     })
   );
 
-  assert.match(idleHtml, /Herbal Tea \(Airtight\)/);
+  assert.equal(/Herbal Tea \(Airtight\)|Million Bucks/.test(idleHtml), false);
   assert.match(idleHtml, /2\/3/);
   assert.match(idleHtml, /GRANT/);
   assert.match(idleHtml, /maxLength="280"/);
@@ -82,6 +82,10 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
   );
 
   assert.match(html, /role="dialog"/);
+  assert.match(html, /THINKING MODEL/);
+  assert.match(html, /EXECUTING MODEL/);
+  assert.match(html, /aria-label="Row 1: Thinking Model"/);
+  assert.match(html, /aria-label="Row 2: Executing Model"/);
   assert.match(html, /Ollama Strong/);
   assert.match(html, /Ollama Weak/);
   assert.match(html, /Thinking ON/);
@@ -89,11 +93,7 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
   assert.match(html, /Groq Cloud/);
   assert.match(html, /Gemini 3\.8/);
   assert.equal(/Offline Synth|Instant Replay Cache|Persistent Wish Cache/.test(html), false);
-  assert.match(html, /Dual-Local/);
-  assert.match(html, /Hybrid Groq/);
-  assert.match(html, /Hybrid Gemini/);
-  assert.match(html, /CHAMBER GRAVITY/);
-  assert.match(html, /Moon \(0\.2G\)/);
+  assert.equal(/CHAMBER GRAVITY|Moon \(0\.2G\)/.test(html), false);
 
   const hybridHtml = renderToStaticMarkup(
     React.createElement(SettingsModal, {
@@ -108,6 +108,7 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
           ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
           ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest',
           ollamaStage2Mode: 'hybrid_groq',
+          stage2Provider: 'groq',
           groqApiKey: 'gsk_test123'
         }
       },
@@ -117,7 +118,7 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
     })
   );
   assert.match(hybridHtml, /id="hybrid-groq-api-key"/);
-  assert.match(hybridHtml, /Groq API Key \(Stage 2 Instant Animator\)/);
+  assert.match(hybridHtml, /Groq API Key \(Row 2 Executing\)/);
   assert.match(hybridHtml, /Remember my API keys on this device/);
   assert.match(hybridHtml, /Clear Saved Keys/);
 

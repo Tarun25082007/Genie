@@ -9,9 +9,25 @@ import {
   safeSetSessionItem,
   safeRemoveSessionItem
 } from '../utils/safeStorage';
-import { Settings, Volume2, Cpu, Key, CheckCircle2, AlertCircle, Loader2, X, Terminal, ExternalLink, Zap, Gauge } from 'lucide-react';
+import { Settings, Volume2, Cpu, Key, CheckCircle2, AlertCircle, Loader2, X, Terminal, ExternalLink, Zap } from 'lucide-react';
 
 const ALLOWED_PROVIDERS = new Set(['ollama_strong', 'ollama_weak', 'groq', 'gemini']);
+const ALLOWED_STAGE2_PROVIDERS = new Set(['ollama_weak', 'groq', 'gemini']);
+
+function deriveStage2Provider(provider, creds = {}) {
+  if (ALLOWED_STAGE2_PROVIDERS.has(creds.stage2Provider)) return creds.stage2Provider;
+  if (provider === 'groq') return 'groq';
+  if (provider === 'gemini') return 'gemini';
+  if (creds.ollamaStage2Mode === 'hybrid_groq') return 'groq';
+  if (creds.ollamaStage2Mode === 'hybrid_gemini') return 'gemini';
+  return 'ollama_weak';
+}
+
+function toStage2Mode(stage2Provider) {
+  if (stage2Provider === 'groq') return 'hybrid_groq';
+  if (stage2Provider === 'gemini') return 'hybrid_gemini';
+  return 'dual_local';
+}
 
 export default function SettingsModal({
   settings,
@@ -26,6 +42,22 @@ export default function SettingsModal({
       const base = prev || settings;
       return typeof updater === 'function' ? updater(base) : { ...base, ...updater };
     });
+  };
+
+  const handleStage2ProviderChange = (nextStage2) => {
+    audioSynth.playButton();
+    const nextMode = toStage2Mode(nextStage2);
+    safeSetItem('genie_stage2Provider', nextStage2);
+    safeSetItem('genie_ollamaStage2Mode', nextMode);
+    patchSettings((prev) => ({
+      ...prev,
+      credentials: {
+        ...prev.credentials,
+        stage2Provider: nextStage2,
+        ollamaStage2Mode: nextMode
+      }
+    }));
+    setTestStatus(null);
   };
 
   const handleProviderChange = (newProvider) => {
@@ -204,18 +236,25 @@ export default function SettingsModal({
     });
   };
 
-  const handleGravityChange = (val) => {
-    const raw = parseFloat(val);
-    if (!Number.isFinite(raw)) return;
-    const clamped = Math.round(Math.max(-1.0, Math.min(2.5, raw)) * 10) / 10;
-    safeSetItem('genie_gravity', String(clamped));
-    patchSettings({ gravity: clamped });
-  };
-
-  const gravityVal = Number.isFinite(settings.gravity) ? settings.gravity : 1.0;
-
   const provider = ALLOWED_PROVIDERS.has(settings.provider) ? settings.provider : 'ollama_strong';
   const creds = settings.credentials || {};
+  const stage2Provider = deriveStage2Provider(provider, creds);
+  const needsOllamaEndpoint = provider === 'ollama_strong' || provider === 'ollama_weak' || stage2Provider === 'ollama_weak';
+  const needsOllamaStrong = provider === 'ollama_strong';
+  const needsOllamaWeak = provider === 'ollama_weak' || stage2Provider === 'ollama_weak';
+  const needsGroqKey = provider === 'groq' || stage2Provider === 'groq';
+  const needsGeminiKey = provider === 'gemini' || stage2Provider === 'gemini';
+  const labelForStage1 = (id) => ({
+    ollama_strong: 'Ollama Strong (Think)',
+    ollama_weak: 'Ollama Weak (Fast)',
+    groq: 'Groq Cloud',
+    gemini: 'Gemini 3.8'
+  }[id] || id);
+  const labelForStage2 = (id) => ({
+    ollama_weak: 'Ollama Weak (Local)',
+    groq: 'Groq Cloud',
+    gemini: 'Gemini 3.8'
+  }[id] || id);
   const accent = theme?.chamberColors?.accentHex || '#ffd166';
   const bg = theme?.chamberColors?.bgBottom || '#0f1325';
 
@@ -266,165 +305,106 @@ export default function SettingsModal({
         </div>
 
         <div className="space-y-4 text-xs font-pixel">
-          {/* 1. Multi-Provider LLM Director Router */}
+          {/* 1. Multi-Provider LLM Director Router (2-Row Pipeline) */}
           <div className="p-3.5 rounded-xl bg-black/40 border border-slate-800 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="font-bold text-amber-300 flex items-center gap-1.5">
                 <Cpu className="w-4 h-4" /> LLM DIRECTOR ROUTER
               </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                ACTIVE: {provider === 'ollama_strong' ? 'OLLAMA STRONG' : provider === 'ollama_weak' ? 'OLLAMA WEAK' : provider === 'groq' ? 'GROQ CLOUD' : 'GEMINI 3.8'}
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono truncate">
+                {provider === stage2Provider
+                  ? `SINGLE: ${labelForStage1(provider)}`
+                  : `${provider === 'ollama_strong' ? 'THINK' : provider.toUpperCase()} → ${stage2Provider.toUpperCase()}`}
               </span>
             </div>
 
-            {/* Provider Radio Tabs (Ollama Strong & Weak, Groq, Gemini) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {[
-                { id: 'ollama_strong', label: 'Ollama Strong', badge: 'Thinking ON' },
-                { id: 'ollama_weak', label: 'Ollama Weak', badge: 'Thinking OFF' },
-                { id: 'groq', label: 'Groq Cloud', badge: 'Llama-3.3' },
-                { id: 'gemini', label: 'Gemini 3.8', badge: 'Google' }
-              ].map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => handleProviderChange(p.id)}
-                  className={`px-2 py-2 rounded-lg border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
-                    provider === p.id
-                      ? 'bg-amber-400/20 border-amber-400 text-amber-300 font-bold shadow-md shadow-amber-500/10'
-                      : 'bg-black/40 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                  }`}
-                >
-                  <span className="text-[11px] leading-tight font-bold">{p.label}</span>
-                  <span className="text-[9px] opacity-75 font-mono">[{p.badge}]</span>
-                </button>
-              ))}
+            {/* ROW 1: THINKING MODEL (Stage 1 — Wish Twist & Loophole Logic) */}
+            <div className="space-y-1.5 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
+              <div className="flex items-center justify-between">
+                <span className="text-amber-300 font-bold text-[11px] flex items-center gap-1.5">
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-[9px] font-mono text-amber-200">
+                    ROW 1
+                  </span>
+                  THINKING MODEL
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono">Wish twist &amp; logic</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="group" aria-label="Row 1: Thinking Model">
+                {[
+                  { id: 'ollama_strong', label: 'Ollama Strong', badge: 'Thinking ON' },
+                  { id: 'ollama_weak', label: 'Ollama Weak', badge: 'Thinking OFF' },
+                  { id: 'groq', label: 'Groq Cloud', badge: 'Fast' },
+                  { id: 'gemini', label: 'Gemini 3.8', badge: 'Google' }
+                ].map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={provider === p.id}
+                    onClick={() => handleProviderChange(p.id)}
+                    className={`px-2 py-2 rounded-lg border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
+                      provider === p.id
+                        ? 'bg-amber-400/20 border-amber-400 text-amber-300 font-bold shadow-md shadow-amber-500/10'
+                        : 'bg-black/40 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                    }`}
+                  >
+                    <span className="text-[11px] leading-tight font-bold">{p.label}</span>
+                    <span className="text-[9px] opacity-75 font-mono">[{p.badge}]</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Dual-Stage Pipeline Toggle for Ollama Strong & Weak */}
-            {(provider === 'ollama_strong' || provider === 'ollama_weak') && (
-              <div className="space-y-2 pt-1 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
-                <div className="flex items-center justify-between">
-                  <span className="text-purple-300 font-bold text-[11px] flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-purple-400" /> STAGE 2 ANIMATION COMPILER MODE
+            {/* ROW 2: EXECUTING MODEL (Stage 2 — Sprite & Animation Compiler) */}
+            <div className="space-y-1.5 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
+              <div className="flex items-center justify-between">
+                <span className="text-purple-300 font-bold text-[11px] flex items-center gap-1.5">
+                  <span className="px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-500/40 text-[9px] font-mono text-purple-200">
+                    ROW 2
                   </span>
-                  <span className="text-[10px] text-slate-400 font-mono">
-                    {(creds.ollamaStage2Mode || 'dual_local') === 'hybrid_groq'
-                      ? '~0.3s Groq'
-                      : (creds.ollamaStage2Mode || 'dual_local') === 'hybrid_gemini'
-                      ? '~1s Gemini'
-                      : '100% Offline'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="group" aria-label="Ollama Stage 2 Mode">
-                  {[
-                    {
-                      id: 'dual_local',
-                      label: 'Dual-Local',
-                      sub: '100% offline • Stage 2 no-think'
-                    },
-                    {
-                      id: 'hybrid_groq',
-                      label: 'Hybrid Groq',
-                      sub: 'Local S1 -> Groq S2'
-                    },
-                    {
-                      id: 'hybrid_gemini',
-                      label: 'Hybrid Gemini',
-                      sub: 'Local S1 -> Gemini S2'
-                    }
-                  ].map((mode) => {
-                    const active = (creds.ollamaStage2Mode || 'dual_local') === mode.id;
-                    return (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          audioSynth.playButton();
-                          handleCredentialChange('ollamaStage2Mode', mode.id);
-                        }}
-                        className={`px-2.5 py-2 rounded-lg border text-left transition-all flex flex-col gap-0.5 ${
-                          active
-                            ? 'bg-purple-500/20 border-purple-400 text-purple-200 font-bold shadow-md shadow-purple-500/10'
-                            : 'bg-black/40 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                        }`}
-                      >
-                        <span className="text-[11px] leading-tight">{mode.label}</span>
-                        <span className="text-[9px] opacity-80 font-mono">{mode.sub}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {(creds.ollamaStage2Mode || 'dual_local') === 'hybrid_groq' && (
-                  <div className="pt-1.5 space-y-1.5 border-t border-slate-800/80">
-                    <div className="flex items-center justify-between">
-                      <label htmlFor="hybrid-groq-api-key" className="text-slate-300 text-[11px]">
-                        Groq API Key (Stage 2 Instant Animator):
-                      </label>
-                      <a
-                        href="https://console.groq.com/keys"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[10px] text-amber-400 underline hover:text-amber-300 flex items-center gap-1"
-                      >
-                        Get Free Key <ExternalLink className="w-2.5 h-2.5" />
-                      </a>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Key className="w-4 h-4 text-slate-500 shrink-0" />
-                      <input
-                        id="hybrid-groq-api-key"
-                        type="password"
-                        placeholder={`gsk_... (optional: falls back to local ${DEFAULT_OLLAMA_MODEL} offline)`}
-                        value={creds.groqApiKey ?? safeGetSessionItem('genie_groqApiKey') ?? ''}
-                        onChange={(e) => handleCredentialChange('groqApiKey', e.target.value)}
-                        className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {(creds.ollamaStage2Mode || 'dual_local') === 'hybrid_gemini' && (
-                  <div className="pt-1.5 space-y-1.5 border-t border-slate-800/80">
-                    <div className="flex items-center justify-between">
-                      <label htmlFor="hybrid-gemini-api-key" className="text-slate-300 text-[11px]">
-                        Gemini API Key (Stage 2 Animator):
-                      </label>
-                      <a
-                        href="https://aistudio.google.com/app/apikey"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[10px] text-amber-400 underline hover:text-amber-300 flex items-center gap-1"
-                      >
-                        Get Free Key <ExternalLink className="w-2.5 h-2.5" />
-                      </a>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Key className="w-4 h-4 text-slate-500 shrink-0" />
-                      <input
-                        id="hybrid-gemini-api-key"
-                        type="password"
-                        placeholder={`AIza... (optional: falls back to local ${DEFAULT_OLLAMA_MODEL} offline)`}
-                        value={creds.geminiApiKey ?? safeGetSessionItem('genie_geminiApiKey') ?? ''}
-                        onChange={(e) => handleCredentialChange('geminiApiKey', e.target.value)}
-                        className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
-                      />
-                    </div>
-                  </div>
-                )}
+                  EXECUTING MODEL
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono">Sprite &amp; animation</span>
               </div>
-            )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="group" aria-label="Row 2: Executing Model">
+                {[
+                  { id: 'ollama_weak', label: 'Ollama Weak', sub: 'Local • Offline' },
+                  { id: 'groq', label: 'Groq Cloud', sub: '~0.3s Instant' },
+                  { id: 'gemini', label: 'Gemini 3.8', sub: '~1s Google' }
+                ].map((mode) => {
+                  const active = stage2Provider === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleStage2ProviderChange(mode.id)}
+                      className={`px-2.5 py-2 rounded-lg border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
+                        active
+                          ? 'bg-purple-500/20 border-purple-400 text-purple-200 font-bold shadow-md shadow-purple-500/10'
+                          : 'bg-black/40 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                      }`}
+                    >
+                      <span className="text-[11px] leading-tight font-bold">{mode.label}</span>
+                      <span className="text-[9px] opacity-80 font-mono">{mode.sub}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-slate-400 font-mono pt-0.5">
+                {provider === stage2Provider
+                  ? `Pipeline: Single call via ${labelForStage1(provider)} (fastest)`
+                  : `Pipeline: ${labelForStage1(provider)} → ${labelForStage2(stage2Provider)}`}
+              </p>
+            </div>
 
-            {/* Credential Inputs based on Provider */}
-            {provider === 'ollama_strong' && (
+            {/* Required Config Inputs based on Row 1 + Row 2 selections */}
+            {needsOllamaEndpoint && (
               <div className="space-y-2.5 pt-1 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
                 <div className="flex items-center justify-between">
                   <span className="text-amber-300 font-bold text-[11px] flex items-center gap-1.5">
-                    <Terminal className="w-3.5 h-3.5 text-amber-400" /> LOCAL OLLAMA (STRONG / THINKING ON)
+                    <Terminal className="w-3.5 h-3.5 text-amber-400" /> LOCAL OLLAMA SETTINGS
                   </span>
-                  <span className="text-[10px] text-slate-400 font-mono">think: true</span>
+                  <span className="text-[10px] text-slate-400 font-mono">100% Offline</span>
                 </div>
                 <div>
                   <label className="text-slate-300 block mb-1">Ollama Endpoint URL:</label>
@@ -436,106 +416,45 @@ export default function SettingsModal({
                     className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
                   />
                 </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-slate-300">Strong Model Name (Thinking Enabled):</label>
-                    <span className="text-[10px] text-amber-400 font-mono">Deep Loophole Reasoning</span>
+                {needsOllamaStrong && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-slate-300">Row 1 Thinking Model (Ollama):</label>
+                      <span className="text-[10px] text-amber-400 font-mono">think: true</span>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder={DEFAULT_OLLAMA_MODEL}
+                      value={creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL}
+                      onChange={(e) => handleCredentialChange('ollamaStrongModel', e.target.value)}
+                      className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
+                    />
                   </div>
-                  <input
-                    type="text"
-                    placeholder={DEFAULT_OLLAMA_MODEL}
-                    value={creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL}
-                    onChange={(e) => handleCredentialChange('ollamaStrongModel', e.target.value)}
-                    className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
-                  />
-                </div>
-                {/* Quick Model Selector Pills */}
-                <div>
-                  <span className="text-[10px] text-slate-400 block mb-1">Quick Select Model:</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[DEFAULT_OLLAMA_MODEL].map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => handleCredentialChange('ollamaStrongModel', m)}
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono border transition-all ${
-                          (creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL) === m
-                            ? 'bg-amber-400/25 border-amber-400 text-amber-300 font-bold'
-                            : 'bg-black/50 border-slate-800 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {m} ★
-                      </button>
-                    ))}
+                )}
+                {needsOllamaWeak && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-slate-300">
+                        {needsOllamaStrong ? 'Row 2 Executing Model (Ollama):' : 'Fast Ollama Model:'}
+                      </label>
+                      <span className="text-[10px] text-emerald-400 font-mono">think: false</span>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder={DEFAULT_OLLAMA_MODEL}
+                      value={creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL}
+                      onChange={(e) => handleCredentialChange('ollamaWeakModel', e.target.value)}
+                      className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-emerald-400"
+                    />
                   </div>
-                </div>
-                <div className="p-2 rounded bg-amber-950/20 border border-amber-900/40 text-[10px] text-amber-300/80 font-mono">
-                  &gt; Terminal command: <span className="text-amber-300 font-bold">ollama run {creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL}</span>
-                </div>
+                )}
               </div>
             )}
 
-            {provider === 'ollama_weak' && (
-              <div className="space-y-2.5 pt-1 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
-                <div className="flex items-center justify-between">
-                  <span className="text-emerald-300 font-bold text-[11px] flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-emerald-400" /> LOCAL OLLAMA (WEAK / THINKING OFF)
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-mono">think: false</span>
-                </div>
-                <div>
-                  <label className="text-slate-300 block mb-1">Ollama Endpoint URL:</label>
-                  <input
-                    type="text"
-                    placeholder="http://localhost:11434"
-                    value={creds.endpoint || 'http://localhost:11434'}
-                    onChange={(e) => handleCredentialChange('endpoint', e.target.value)}
-                    className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-slate-300">Fast Model Name (Non-Thinking):</label>
-                    <span className="text-[10px] text-emerald-400 font-mono">Instant Latency</span>
-                  </div>
-                  <input
-                    type="text"
-                    placeholder={DEFAULT_OLLAMA_MODEL}
-                    value={creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL}
-                    onChange={(e) => handleCredentialChange('ollamaWeakModel', e.target.value)}
-                    className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
-                  />
-                </div>
-                {/* Quick Model Selector Pills */}
-                <div>
-                  <span className="text-[10px] text-slate-400 block mb-1">Quick Select Model:</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[DEFAULT_OLLAMA_MODEL].map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => handleCredentialChange('ollamaWeakModel', m)}
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono border transition-all ${
-                          (creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL) === m
-                            ? 'bg-emerald-400/25 border-emerald-400 text-emerald-300 font-bold'
-                            : 'bg-black/50 border-slate-800 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {m} ★
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="p-2 rounded bg-emerald-950/20 border border-emerald-900/40 text-[10px] text-emerald-300/80 font-mono">
-                  &gt; Terminal command: <span className="text-emerald-300 font-bold">ollama run {creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL}</span>
-                </div>
-              </div>
-            )}
-
-            {provider === 'groq' && (
+            {needsGroqKey && (
               <div className="space-y-2 pt-1 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
                 <div className="flex items-center justify-between">
-                  <span className="text-amber-300 font-bold text-[11px]">GROQ CLOUD INFERENCE</span>
+                  <span className="text-amber-300 font-bold text-[11px]">GROQ CLOUD API KEY</span>
                   <a
                     href="https://console.groq.com/keys"
                     target="_blank"
@@ -545,24 +464,31 @@ export default function SettingsModal({
                     Get Free Key <ExternalLink className="w-2.5 h-2.5" />
                   </a>
                 </div>
-                <label className="text-slate-300 block">Groq API Key (gsk_...):</label>
+                <label htmlFor="hybrid-groq-api-key" className="text-slate-300 block text-[11px]">
+                  {provider === 'groq' && stage2Provider === 'groq'
+                    ? 'Groq API Key (gsk_...):'
+                    : provider === 'groq'
+                    ? 'Groq API Key (Row 1 Thinking):'
+                    : 'Groq API Key (Row 2 Executing):'}
+                </label>
                 <div className="flex items-center gap-2">
                   <Key className="w-4 h-4 text-slate-500 shrink-0" />
                   <input
+                    id="hybrid-groq-api-key"
                     type="password"
                     placeholder="gsk_..."
-                    value={creds.apiKey || ''}
-                    onChange={(e) => handleCredentialChange('apiKey', e.target.value)}
-                    className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
+                    value={creds.groqApiKey ?? safeGetSessionItem('genie_groqApiKey') ?? (provider === 'groq' ? creds.apiKey || '' : '')}
+                    onChange={(e) => handleCredentialChange('groqApiKey', e.target.value)}
+                    className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
                   />
                 </div>
               </div>
             )}
 
-            {provider === 'gemini' && (
+            {needsGeminiKey && (
               <div className="space-y-2 pt-1 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
                 <div className="flex items-center justify-between">
-                  <span className="text-amber-300 font-bold text-[11px]">GOOGLE GEMINI API</span>
+                  <span className="text-amber-300 font-bold text-[11px]">GOOGLE GEMINI API KEY</span>
                   <a
                     href="https://aistudio.google.com/app/apikey"
                     target="_blank"
@@ -572,15 +498,22 @@ export default function SettingsModal({
                     Get Free Key <ExternalLink className="w-2.5 h-2.5" />
                   </a>
                 </div>
-                <label className="text-slate-300 block">Google Gemini API Key (AIzaSy...):</label>
+                <label htmlFor="hybrid-gemini-api-key" className="text-slate-300 block text-[11px]">
+                  {provider === 'gemini' && stage2Provider === 'gemini'
+                    ? 'Gemini API Key (AIzaSy...):'
+                    : provider === 'gemini'
+                    ? 'Gemini API Key (Row 1 Thinking):'
+                    : 'Gemini API Key (Row 2 Executing):'}
+                </label>
                 <div className="flex items-center gap-2">
                   <Key className="w-4 h-4 text-slate-500 shrink-0" />
                   <input
+                    id="hybrid-gemini-api-key"
                     type="password"
                     placeholder="AIzaSy..."
-                    value={creds.apiKey || ''}
-                    onChange={(e) => handleCredentialChange('apiKey', e.target.value)}
-                    className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
+                    value={creds.geminiApiKey ?? safeGetSessionItem('genie_geminiApiKey') ?? (provider === 'gemini' ? creds.apiKey || '' : '')}
+                    onChange={(e) => handleCredentialChange('geminiApiKey', e.target.value)}
+                    className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
                   />
                 </div>
               </div>
@@ -713,59 +646,6 @@ export default function SettingsModal({
                   onChange={(e) => handleVolumeChange('ambient', e.target.value)}
                   className="w-full accent-amber-400 cursor-pointer"
                 />
-              </div>
-            </div>
-          </div>
-
-          {/* 2b. Chamber Gravity Controls */}
-          <div className="p-3.5 rounded-xl bg-black/40 border border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-amber-300 flex items-center gap-1.5">
-                <Gauge className="w-4 h-4" /> CHAMBER GRAVITY
-              </span>
-              <span className="text-[10px] px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-mono font-bold">
-                {gravityVal.toFixed(1)}G
-              </span>
-            </div>
-
-            <div>
-              <input
-                type="range"
-                aria-label="Chamber gravity"
-                min="-1.0"
-                max="2.5"
-                step="0.1"
-                value={gravityVal}
-                onChange={(e) => handleGravityChange(e.target.value)}
-                className="w-full accent-amber-400 cursor-pointer"
-              />
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {[
-                  { label: 'Inverted (-0.5G)', value: -0.5 },
-                  { label: 'Zero-G (0.0G)', value: 0.0 },
-                  { label: 'Moon (0.2G)', value: 0.2 },
-                  { label: 'Earth (1.0G)', value: 1.0 },
-                  { label: 'Jupiter (2.2G)', value: 2.2 }
-                ].map((preset) => {
-                  const isActive = Math.abs(gravityVal - preset.value) < 0.05;
-                  return (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => {
-                        audioSynth.playButton();
-                        handleGravityChange(preset.value);
-                      }}
-                      className={`px-2 py-1 rounded text-[10px] font-mono border transition-colors ${
-                        isActive
-                          ? 'bg-amber-400/20 border-amber-400 text-amber-300 font-bold'
-                          : 'bg-black/50 border-slate-800 text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
               </div>
             </div>
           </div>

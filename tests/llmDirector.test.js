@@ -1110,3 +1110,125 @@ test('Regression: invisible custom_prop matrices (<4 visible pixels) are rejecte
   assert.equal(sanitized.choreography_timeline[2].params.hazard, 'FLOOD_WATER');
   assert.equal(sanitized.choreography_timeline[0].params.nonLethal, true);
 });
+
+test('Regression: Groq retries without response_format and uses 4096 max_tokens for reasoning models on json_validate_failed', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const body = JSON.parse(init.body || '{}');
+    calls.push({ url, body });
+    if (body.model === 'llama-3.3-70b-versatile') {
+      return {
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        text: async () => JSON.stringify({ error: { message: 'model_not_found' } })
+      };
+    }
+    if (body.model === 'openai/gpt-oss-120b' && body.response_format) {
+      return {
+        ok: false,
+        status: 400,
+        statusText: 'Bad Request',
+        text: async () => JSON.stringify({
+          error: {
+            code: 'json_validate_failed',
+            message: "Failed to validate JSON. Please adjust your prompt. See 'failed_generation' for more details."
+          }
+        })
+      };
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              survived: true,
+              loophole_score: 65,
+              genie_taunt: 'Granted via retry!',
+              loophole_explanation: 'Survived the twist.',
+              choreography_timeline: [
+                { time_ms: 100, verb: 'EMIT_PARTICLES', params: { type: 'SPARK', count: 12 } }
+              ]
+            })
+          }
+        }]
+      })
+    };
+  };
+
+  try {
+    const res = await interpretWishWithDirector('I want a golden spoon', 'groq', { apiKey: 'test-groq-key' });
+    assert.equal(res.generation_source, 'groq');
+    assert.equal(res.genie_taunt, 'Granted via retry!');
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].body.max_tokens, 2048);
+    assert.equal(calls[1].body.model, 'openai/gpt-oss-120b');
+    assert.equal(calls[1].body.max_tokens, 4096);
+    assert.deepEqual(calls[1].body.response_format, { type: 'json_object' });
+    assert.equal(calls[2].body.model, 'openai/gpt-oss-120b');
+    assert.equal(calls[2].body.max_tokens, 4096);
+    assert.equal(calls[2].body.response_format, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Mixed 2-row pipeline runs Groq Stage 1 (thinking) -> Ollama Weak Stage 2 (executing)', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url, body: JSON.parse(init.body || '{}') });
+    if (String(url).includes('api.groq.com')) {
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                survived: true,
+                loophole_score: 70,
+                genie_taunt: 'Groq thought of this!',
+                loophole_explanation: 'Literal twist from Groq.',
+                prop_visual_spec: 'Tiny brass bell',
+                anim_style: 'PULSE_GLOW',
+                animation_script: 'Spawn bell and emit sparks.'
+              })
+            }
+          }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        response: JSON.stringify({
+          custom_prop: makeTestCustomProp('TINY_BELL', 'PULSE_GLOW'),
+          choreography_timeline: [
+            { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 480, y: 120 } },
+            { time_ms: 400, verb: 'EMIT_PARTICLES', params: { type: 'SPARK', count: 10 } }
+          ]
+        })
+      })
+    };
+  };
+
+  try {
+    const res = await interpretWishWithDirector('I want a bell', 'groq', {
+      apiKey: 'gsk_test_mixed',
+      stage2Provider: 'ollama_weak',
+      endpoint: 'http://127.0.0.1:11434',
+      ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
+    });
+    assert.equal(calls.length, 2);
+    assert.ok(String(calls[0].url).includes('api.groq.com'));
+    assert.ok(String(calls[1].url).includes('/api/generate'));
+    assert.equal(calls[1].body.think, false);
+    assert.equal(res.pipeline, 'hybrid_ollama_weak');
+    assert.equal(res.stage1_model, 'groq');
+    assert.equal(res.custom_prop.name, 'TINY_BELL');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

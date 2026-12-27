@@ -573,6 +573,7 @@ export async function interpretWishWithDirector(
   if (!cleanWish) return null;
 
   const signal = credentials?.signal || null;
+  const onProgress = typeof credentials?.onProgress === 'function' ? credentials.onProgress : null;
   if (signal?.aborted) {
     throw createAbortError();
   }
@@ -658,10 +659,12 @@ export async function interpretWishWithDirector(
       const stage1Prompt = `${populateStage1Prompt(themeContext, wishNumber, maxWishes)}\n${modeDirective}`;
       let stage1Raw = null;
       try {
+        onProgress?.(stage1Think ? 'Stage 1/2: Twisting wish (Think)...' : 'Stage 1/2: Twisting wish...');
         stage1Raw = await queryOllama(cleanWish, endpoint, stage1Model, stage1Prompt, twistSeed, {
           numPredict: stage1Think ? 2048 : 450,
           temperature: 0.85,
           think: stage1Think,
+          timeoutMs: stage1Think ? 35000 : 45000,
           signal
         });
       } catch (thinkErr) {
@@ -670,10 +673,12 @@ export async function interpretWishWithDirector(
         if (stage1Think && timedOut) {
           console.warn(`Ollama Stage 1 (${stage1Model}, think=true) timed out; retrying Stage 1 locally with think=false.`);
           stage1UsedThink = false;
+          onProgress?.('Stage 1/2: Retrying in fast mode...');
           stage1Raw = await queryOllama(cleanWish, endpoint, stage1Model, stage1Prompt, twistSeed + 1, {
             numPredict: 450,
             temperature: 0.85,
             think: false,
+            timeoutMs: 45000,
             signal
           });
         } else {
@@ -755,6 +760,7 @@ export async function interpretWishWithDirector(
 
       if (stage2Mode === 'hybrid_groq' && isOnline && candidateHybridGroqKey) {
         try {
+          onProgress?.('Stage 2/2: Compiling via Groq...');
           const groqRaw = await queryGroqStage2(candidateHybridGroqKey, stage2Prompt, credentials.groqHybridModel || 'llama-3.1-8b-instant', signal);
           const groqParsed = parseJsonResponse(groqRaw);
           sanitized = compileAndValidateStage2(groqParsed);
@@ -766,6 +772,7 @@ export async function interpretWishWithDirector(
         }
       } else if (stage2Mode === 'hybrid_gemini' && isOnline && candidateHybridGeminiKey) {
         try {
+          onProgress?.('Stage 2/2: Compiling via Gemini...');
           const geminiModel = credentials.geminiHybridModel || DEFAULT_GEMINI_MODEL;
           const geminiRaw = await queryGeminiStage2(candidateHybridGeminiKey, stage2Prompt, geminiModel, signal);
           const geminiParsed = parseJsonResponse(geminiRaw);
@@ -780,11 +787,13 @@ export async function interpretWishWithDirector(
 
       if (!usedHybridGroq && !usedHybridGemini) {
         try {
+          onProgress?.('Stage 2/2: Compiling animation...');
           const stage2Raw = await queryOllama(cleanWish, endpoint, weakModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 1, {
             numPredict: 1400,
             temperature: 0.7,
             prompt: stage2Prompt,
             think: false,
+            timeoutMs: 45000,
             signal
           });
           const weakParsed = parseJsonResponse(stage2Raw);
@@ -795,11 +804,13 @@ export async function interpretWishWithDirector(
             console.warn(`Dual-stage Ollama Stage 2 (${weakModel}, think=false) failed (${weakStageErr?.message}); retrying Stage 2 on ${strongModel} (think=true)`);
             stage2UsedModel = strongModel;
             stage2UsedThink = true;
+            onProgress?.('Stage 2/2: Retrying animation...');
             const retryRaw = await queryOllama(cleanWish, endpoint, strongModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 2, {
               numPredict: 2048,
               temperature: 0.7,
               prompt: stage2Prompt,
               think: true,
+              timeoutMs: 45000,
               signal
             });
             const retryParsed = parseJsonResponse(retryRaw);
@@ -825,6 +836,111 @@ export async function interpretWishWithDirector(
     }
   }
 
+  const explicitStage2 =
+    credentials?.stage2Provider === 'ollama_weak' ||
+    credentials?.stage2Provider === 'groq' ||
+    credentials?.stage2Provider === 'gemini'
+      ? credentials.stage2Provider
+      : null;
+
+  // Support mixed cloud Stage 1 -> different Stage 2 executor (e.g., Groq -> Ollama Weak, Groq -> Gemini, Gemini -> Groq)
+  if (isCloud && explicitStage2 && explicitStage2 !== provider) {
+    const stage1Prompt = `${populateStage1Prompt(themeContext, wishNumber, maxWishes)}\n${modeDirective}`;
+    const candidateGroqKey = (credentials.groqApiKey || (provider === 'groq' ? resolvedApiKey : '')).trim();
+    const candidateGeminiKey = (credentials.geminiApiKey || (provider === 'gemini' ? resolvedApiKey : '')).trim();
+
+    onProgress?.(provider === 'groq' ? 'Stage 1/2: Twisting wish (Groq)...' : 'Stage 1/2: Twisting wish (Gemini)...');
+    let stage1Raw = '';
+    if (provider === 'groq') {
+      stage1Raw = await queryGroq(cleanWish, candidateGroqKey || resolvedApiKey, credentials.model || 'llama-3.3-70b-versatile', stage1Prompt, twistSeed, signal);
+    } else {
+      stage1Raw = await queryGemini(cleanWish, candidateGeminiKey || resolvedApiKey, credentials.model || DEFAULT_GEMINI_MODEL, stage1Prompt, twistSeed, signal);
+    }
+
+    const stage1 = sanitizeStage1Output(stage1Raw, cleanWish);
+    if (!stage1) {
+      throw new Error(`Stage 1 (${provider}) returned empty, invalid, or unparseable JSON.`);
+    }
+    if (shouldEnforceMode) {
+      if (isFinalWish && hasMetaLoophole) {
+        stage1.survived = true;
+        stage1.loophole_score = Math.max(92, stage1.loophole_score || 95);
+      } else if (outcomeMode === OUTCOME_MODES.CINEMATIC) {
+        stage1.survived = true;
+        stage1.loophole_score = Math.max(90, stage1.loophole_score || 92);
+      } else if (outcomeMode === OUTCOME_MODES.LETHAL) {
+        stage1.survived = false;
+        stage1.loophole_score = Math.min(35, stage1.loophole_score ?? 15);
+      }
+    }
+
+    const stage2Prompt = buildStage2CompilerPrompt(cleanWish, stage1, twistSeed);
+    let stage2Raw = '';
+    let stage2UsedModel = explicitStage2;
+    if (explicitStage2 === 'groq') {
+      if (!candidateGroqKey) {
+        throw new Error('Missing Groq API key for Executing Model. Open Settings to configure your Groq API key.');
+      }
+      onProgress?.('Stage 2/2: Executing via Groq...');
+      stage2UsedModel = `groq:${credentials.groqHybridModel || 'llama-3.1-8b-instant'}`;
+      stage2Raw = await queryGroqStage2(candidateGroqKey, stage2Prompt, credentials.groqHybridModel || 'llama-3.1-8b-instant', signal);
+    } else if (explicitStage2 === 'gemini') {
+      if (!candidateGeminiKey) {
+        throw new Error('Missing Gemini API key for Executing Model. Open Settings to configure your Gemini API key.');
+      }
+      onProgress?.('Stage 2/2: Executing via Gemini...');
+      const geminiModel = credentials.geminiHybridModel || DEFAULT_GEMINI_MODEL;
+      stage2UsedModel = `gemini:${geminiModel}`;
+      stage2Raw = await queryGeminiStage2(candidateGeminiKey, stage2Prompt, geminiModel, signal);
+    } else {
+      const endpoint = validateOllamaEndpoint(
+        credentials.endpoint || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_ENDPOINT) || 'http://localhost:11434'
+      );
+      const weakModel = credentials.ollamaWeakModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_WEAK_MODEL) || DEFAULT_OLLAMA_MODEL;
+      onProgress?.('Stage 2/2: Executing via Ollama...');
+      stage2UsedModel = weakModel;
+      stage2Raw = await queryOllama(cleanWish, endpoint, weakModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 1, {
+        numPredict: 1400,
+        temperature: 0.7,
+        prompt: stage2Prompt,
+        think: false,
+        timeoutMs: 45000,
+        signal
+      });
+    }
+
+    const stage2Parsed = parseJsonResponse(stage2Raw);
+    const compiledTimeline = normalizeChoreographySteps(stage2Parsed?.choreography_timeline);
+    if (!stage2Parsed || typeof stage2Parsed !== 'object' || compiledTimeline.length === 0) {
+      throw new Error(`Stage 2 (${stage2UsedModel}) returned empty or invalid choreography timeline.`);
+    }
+    const rawCustomProp = stage2Parsed.custom_prop && typeof stage2Parsed.custom_prop === 'object'
+      ? {
+          ...stage2Parsed.custom_prop,
+          anim_style: stage2Parsed.custom_prop.anim_style || stage1.anim_style
+        }
+      : undefined;
+    const sanitized = sanitizeDirectorSchema({
+      survived: stage1.survived,
+      loophole_score: stage1.loophole_score,
+      genie_taunt: stage1.genie_taunt,
+      opening_line: stage1.opening_line || stage1.genie_taunt,
+      aftermath_line: stage1.aftermath_line || '',
+      loophole_explanation: stage1.loophole_explanation,
+      voice_pitch: stage1.voice_pitch,
+      ...(rawCustomProp ? { custom_prop: rawCustomProp } : {}),
+      choreography_timeline: compiledTimeline
+    }, cleanWish);
+
+    return {
+      ...applyOutcomeModeRules(sanitized),
+      generation_source: provider,
+      pipeline: `hybrid_${explicitStage2}`,
+      stage1_model: provider,
+      stage2_model: stage2UsedModel
+    };
+  }
+
   const systemPrompt = `${populateSystemPrompt(
     themeContext,
     wishNumber,
@@ -833,8 +949,10 @@ export async function interpretWishWithDirector(
 
   let rawResponse = '';
   if (provider === 'groq') {
+    onProgress?.('Summoning via Groq Cloud...');
     rawResponse = await queryGroq(cleanWish, resolvedApiKey, credentials.model || 'llama-3.3-70b-versatile', systemPrompt, twistSeed, signal);
   } else if (provider === 'gemini') {
+    onProgress?.('Summoning via Gemini Cloud...');
     rawResponse = await queryGemini(cleanWish, resolvedApiKey, credentials.model || DEFAULT_GEMINI_MODEL, systemPrompt, twistSeed, signal);
   }
 
@@ -849,6 +967,14 @@ export async function interpretWishWithDirector(
   };
 }
 
+function isGroqReasoningModel(modelName = '') {
+  return /gpt-oss|qwen|r1|reasoning/i.test(String(modelName));
+}
+
+function isGroqJsonValidationError(status, errText = '') {
+  return status === 400 && /json_validate_failed|failed to validate json/i.test(String(errText));
+}
+
 async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed = Date.now(), signal = null) {
   const candidateModels = [
     model,
@@ -859,40 +985,66 @@ async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed = Date
     'llama-3.1-8b-instant'
   ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
+  const sendRequest = async (m, { useJsonFormat = true, maxTokens = 2048 } = {}) => {
+    const payload = {
+      model: m,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: `PLAYER WISH: "${wishText}"\nTWIST SEED: ${twistSeed}` }
+      ],
+      temperature: 0.9,
+      max_tokens: maxTokens
+    };
+    if (useJsonFormat) {
+      payload.response_format = { type: 'json_object' };
+    }
+    if (/gpt-oss/i.test(String(m))) {
+      payload.reasoning_effort = 'low';
+    }
+    return fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify(payload)
+    }, 20000);
+  };
+
   let lastError = null;
   for (const m of candidateModels) {
     try {
-      const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: m,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: `PLAYER WISH: "${wishText}"\nTWIST SEED: ${twistSeed}` }
-          ],
-          temperature: 0.9,
-          max_tokens: 2048,
-          response_format: { type: 'json_object' }
-        })
-      }, 30000);
+      const initialMaxTokens = isGroqReasoningModel(m) ? 4096 : 2048;
+      let res = await sendRequest(m, { useJsonFormat: true, maxTokens: initialMaxTokens });
 
-      if (res.ok) {
-        const data = await res.json();
-        const content = data.choices?.[0]?.message?.content;
-        if (content) return content;
-      } else {
-        const errText = await res.text();
-        const safeErr = formatUpstreamError(errText, res.status, res.statusText);
-        lastError = new Error(`Groq model ${m} failed (${res.status}): ${safeErr}`);
-        if (res.status !== 404 && !/model_not_found/i.test(errText)) {
-          throw lastError;
+      if (!res.ok) {
+        let errText = await res.text();
+        if (isGroqJsonValidationError(res.status, errText)) {
+          // Retry once without strict json_object validation and with a larger budget
+          // (reasoning models like openai/gpt-oss-120b can truncate or emit preamble under json_object).
+          res = await sendRequest(m, { useJsonFormat: false, maxTokens: 4096 });
+          if (!res.ok) {
+            errText = await res.text();
+          }
+        }
+        if (!res.ok) {
+          const safeErr = formatUpstreamError(errText, res.status, res.statusText);
+          lastError = new Error(`Groq model ${m} failed (${res.status}): ${safeErr}`);
+          if (
+            res.status !== 404 &&
+            !/model_not_found/i.test(errText) &&
+            !isGroqJsonValidationError(res.status, errText)
+          ) {
+            throw lastError;
+          }
+          continue;
         }
       }
+
+      const data = await res.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (content) return content;
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
@@ -913,42 +1065,66 @@ async function queryGroqStage2(apiKey, stage2UserPrompt, model = 'llama-3.1-8b-i
     'openai/gpt-oss-20b'
   ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
+  const sendRequest = async (m, { useJsonFormat = true, maxTokens = 2400 } = {}) => {
+    const payload = {
+      model: m,
+      messages: [
+        { role: 'system', content: STAGE2_ANIMATION_COMPILER_PROMPT },
+        { role: 'user', content: stage2UserPrompt }
+      ],
+      temperature: 0.7,
+      max_tokens: maxTokens
+    };
+    if (useJsonFormat) {
+      payload.response_format = { type: 'json_object' };
+    }
+    if (/gpt-oss/i.test(String(m))) {
+      payload.reasoning_effort = 'low';
+    }
+    return fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify(payload)
+    }, 15000);
+  };
+
   let lastError = null;
   for (const m of candidateModels) {
     try {
-      const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: m,
-          messages: [
-            { role: 'system', content: STAGE2_ANIMATION_COMPILER_PROMPT },
-            { role: 'user', content: stage2UserPrompt }
-          ],
-          temperature: 0.7,
-          max_tokens: 2400,
-          response_format: { type: 'json_object' }
-        })
-      }, 20000);
+      const initialMaxTokens = isGroqReasoningModel(m) ? 4096 : 2400;
+      let res = await sendRequest(m, { useJsonFormat: true, maxTokens: initialMaxTokens });
 
-      if (res.ok) {
-        const data = await res.json();
-        const content = data.choices?.[0]?.message?.content;
-        if (content) return content;
-        lastError = new Error(`Groq Stage 2 (${m}) returned empty content`);
-      } else {
-        const errText = await res.text();
-        const safeErr = formatUpstreamError(errText, res.status, res.statusText);
-        lastError = new Error(`Groq Stage 2 (${m}) HTTP ${res.status}: ${safeErr}`);
-        // Retry next live candidate model on 404/model_not_found; bail immediately on non-model errors like 401/500
-        if (res.status !== 404 && !/model_not_found/i.test(errText)) {
-          throw lastError;
+      if (!res.ok) {
+        let errText = await res.text();
+        if (isGroqJsonValidationError(res.status, errText)) {
+          res = await sendRequest(m, { useJsonFormat: false, maxTokens: 4096 });
+          if (!res.ok) {
+            errText = await res.text();
+          }
+        }
+        if (!res.ok) {
+          const safeErr = formatUpstreamError(errText, res.status, res.statusText);
+          lastError = new Error(`Groq Stage 2 (${m}) HTTP ${res.status}: ${safeErr}`);
+          // Retry next live candidate model on 404/model_not_found or JSON validation failure; bail on 401/500
+          if (
+            res.status !== 404 &&
+            !/model_not_found/i.test(errText) &&
+            !isGroqJsonValidationError(res.status, errText)
+          ) {
+            throw lastError;
+          }
+          continue;
         }
       }
+
+      const data = await res.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (content) return content;
+      lastError = new Error(`Groq Stage 2 (${m}) returned empty content`);
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
@@ -1080,7 +1256,7 @@ async function queryOllama(wishText, endpoint, model, systemPrompt, twistSeed = 
     numPredict = 1800,
     temperature = 0.85,
     prompt = `PLAYER WISH: "${wishText}"\nTWIST SEED: ${twistSeed}`,
-    timeoutMs = 120000,
+    timeoutMs = 45000,
     think,
     signal = null
   } = ollamaConfig;
@@ -1090,6 +1266,7 @@ async function queryOllama(wishText, endpoint, model, systemPrompt, twistSeed = 
     system: systemPrompt,
     prompt,
     stream: false,
+    keep_alive: '30m',
     format: 'json',
     ...(typeof think === 'boolean' ? { think } : {}),
     options: {

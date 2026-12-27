@@ -141,7 +141,7 @@ export default function GameCanvas({
 
     // Ensure gravity resets back to normal downward pull
     engine.gravity.x = 0;
-    engine.gravity.y = settingsRef.current?.gravity ?? 1.0;
+    engine.gravity.y = 1.0;
 
     // Resurrect player ragdoll as a living, pristine human
     if (ragdollRef.current) {
@@ -154,7 +154,7 @@ export default function GameCanvas({
   // Initialize Matter.js Physics Engine & 320x180 Cellular Grid
   useEffect(() => {
     const engine = Engine.create({
-      gravity: { x: 0, y: settings?.gravity ?? 1.0 }
+      gravity: { x: 0, y: 1.0 }
     });
     engineRef.current = engine;
 
@@ -542,7 +542,7 @@ export default function GameCanvas({
       // Apply Persistent World Modifiers (Structural & Gravity)
       if (engine) {
         engine.gravity.x = mods.gravityActive ? mods.gravity.x : 0;
-        engine.gravity.y = mods.gravityActive ? mods.gravity.y : (settingsRef.current?.gravity ?? 1.0);
+        engine.gravity.y = mods.gravityActive ? mods.gravity.y : 1.0;
 
         // DELETE_FLOOR: Remove floor static slab when active
         if (mods.deleteFloor && floorRef.current && engine.world.bodies.includes(floorRef.current)) {
@@ -1436,9 +1436,13 @@ export default function GameCanvas({
     <div
       ref={containerRef}
       onClick={() => audioSynth.unlock()}
-      className="relative w-full h-full flex items-center justify-center bg-black overflow-hidden select-none"
+      className="relative w-full h-full flex items-center justify-center overflow-hidden select-none"
+      style={{ backgroundColor: theme?.chamberColors?.brickPrimary || '#000000' }}
     >
-      <div className="relative w-full max-w-[960px] aspect-[960/540] shadow-2xl overflow-hidden border-2 border-slate-800">
+      <div
+        className="relative aspect-[960/540] max-w-full max-h-full overflow-hidden"
+        style={{ width: 'min(100%, calc(100vh * 16 / 9))' }}
+      >
         <canvas
           ref={matterCanvasRef}
           width={CANVAS_WIDTH}

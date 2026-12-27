@@ -51,6 +51,9 @@ export default function App() {
   const [wishNumber, setWishNumber] = useState(1);
   const [survivedWishesCount, setSurvivedWishesCount] = useState(0);
   const [resetTrigger, setResetTrigger] = useState(0);
+  const [executionStageLabel, setExecutionStageLabel] = useState('');
+  const [executionElapsedSec, setExecutionElapsedSec] = useState(0);
+  const [isWaitingForLlm, setIsWaitingForLlm] = useState(false);
 
   const victoryTimeoutRef = useRef(null);
   const lastRunOutcomeRef = useRef(null);
@@ -94,6 +97,19 @@ export default function App() {
     const rememberApiKeys = safeGetItem('genie_rememberApiKeys') === 'true';
     const rawStage2Mode = safeGetItem('genie_ollamaStage2Mode');
     const savedStage2Mode = (rawStage2Mode === 'hybrid_groq' || rawStage2Mode === 'hybrid_gemini') ? rawStage2Mode : 'dual_local';
+    const rawStage2Provider = safeGetItem('genie_stage2Provider');
+    const VALID_STAGE2 = new Set(['ollama_weak', 'groq', 'gemini']);
+    const savedStage2Provider = VALID_STAGE2.has(rawStage2Provider)
+      ? rawStage2Provider
+      : savedProvider === 'groq'
+      ? 'groq'
+      : savedProvider === 'gemini'
+      ? 'gemini'
+      : savedStage2Mode === 'hybrid_groq'
+      ? 'groq'
+      : savedStage2Mode === 'hybrid_gemini'
+      ? 'gemini'
+      : 'ollama_weak';
     // Load keys from sessionStorage first; fall back to localStorage when opted in (or legacy migration)
     const legacySharedKey = safeGetItem('genie_apiKey') || '';
     const storedGroqKey = safeGetItem('genie_groqApiKey') || '';
@@ -126,7 +142,6 @@ export default function App() {
       sfxVolume: readClampedNumber('genie_sfxVolume', 0.8, 0, 1),
       ambientVolume: readClampedNumber('genie_ambientVolume', 0.3, 0, 1),
       isMuted: safeGetItem('genie_isMuted') === 'true',
-      gravity: readClampedNumber('genie_gravity', 1.0, -1.0, 2.5),
       rememberApiKeys,
       provider: savedProvider,
       credentials: {
@@ -137,7 +152,8 @@ export default function App() {
         model: safeGetItem('genie_model') || import.meta.env?.VITE_OLLAMA_MODEL || '',
         ollamaStrongModel: strongModel,
         ollamaWeakModel: weakModel,
-        ollamaStage2Mode: savedStage2Mode
+        ollamaStage2Mode: savedStage2Mode,
+        stage2Provider: savedStage2Provider
       }
     };
   });
@@ -188,6 +204,38 @@ export default function App() {
     audioSynth.setAmbientVolume(settings.ambientVolume);
     audioSynth.setMuted(Boolean(settings.isMuted));
   }, []);
+
+  // Track elapsed seconds while waiting on the LLM Director so the user sees live progress
+  useEffect(() => {
+    if (!isWaitingForLlm) {
+      setExecutionElapsedSec(0);
+      return undefined;
+    }
+    const startedAt = Date.now();
+    setExecutionElapsedSec(0);
+    const intervalId = setInterval(() => {
+      setExecutionElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(intervalId);
+  }, [isWaitingForLlm]);
+
+  const handleCancelWish = () => {
+    if (!isWaitingForLlm) return;
+    cancelPendingWishRequest();
+    audioSynth.playButton();
+    setIsWaitingForLlm(false);
+    setExecutionStageLabel('');
+    setIsExecuting(false);
+    setCurrentDialogue({
+      speaker: customization?.genie?.name || theme.name.split(':')[1]?.trim() || theme.name,
+      text: 'Wish cancelled. Try Fast mode (top-right) or a cloud provider in Settings for instant responses.',
+      loopholeScore: 100,
+      loopholeExplanation: 'Request cancelled by player.',
+      voicePitch: 1.0,
+      voiceBaseFreq: activeVoiceBaseFreq,
+      survived: true
+    });
+  };
 
   // Clear pending victory timeout and in-flight wish request on unmount
   useEffect(() => {
@@ -260,6 +308,8 @@ export default function App() {
     }
 
     setIsExecuting(true);
+    setIsWaitingForLlm(true);
+    setExecutionStageLabel('Summoning Genie...');
     setActiveCertificate(null);
     setIsCertificateMinimized(false);
     vfxSystem.spawnEmote(480, 400, 'QUESTION');
@@ -268,22 +318,24 @@ export default function App() {
     const weakName = settings.credentials?.ollamaWeakModel || DEFAULT_OLLAMA_MODEL;
     const isHybridGroq = settings.credentials?.ollamaStage2Mode === 'hybrid_groq';
     const isHybridGemini = settings.credentials?.ollamaStage2Mode === 'hybrid_gemini';
+    const stage2Provider = settings.credentials?.stage2Provider || (
+      isHybridGroq ? 'groq' : isHybridGemini ? 'gemini' : (settings.provider === 'groq' || settings.provider === 'gemini' ? settings.provider : 'ollama_weak')
+    );
     const stage1LabelName = settings.provider === 'ollama_weak'
       ? `${weakName} (no-think)`
-      : `${strongName} (think)`;
-    const providerLabel = (settings.provider === 'ollama_strong' || settings.provider === 'ollama_weak' || settings.provider === 'ollama')
-      ? (isHybridGroq
-        ? `Hybrid (${stage1LabelName} + Groq Instant)`
-        : isHybridGemini
-        ? `Hybrid (${stage1LabelName} + Gemini)`
-        : settings.provider === 'ollama_weak'
-        ? `Local Ollama (${weakName} • no-think)`
-        : `Local Ollama (${strongName} think -> ${weakName} no-think)`)
       : settings.provider === 'groq'
-      ? 'Groq Cloud (Llama-3.3)'
+      ? 'Groq Cloud'
       : settings.provider === 'gemini'
       ? 'Gemini Cloud'
-      : 'Local Director';
+      : `${strongName} (think)`;
+    const stage2LabelName = stage2Provider === 'groq'
+      ? 'Groq Cloud'
+      : stage2Provider === 'gemini'
+      ? 'Gemini Cloud'
+      : `Ollama (${weakName})`;
+    const providerLabel = settings.provider === stage2Provider
+      ? stage1LabelName
+      : `${stage1LabelName} -> ${stage2LabelName}`;
 
     setCurrentDialogue({
       speaker: customization?.player?.name || 'Player',
@@ -307,6 +359,11 @@ export default function App() {
         {
           ...settings.credentials,
           outcomeMode: rolledOutcomeMode,
+          onProgress: (label) => {
+            if (requestId === wishRequestIdRef.current) {
+              setExecutionStageLabel(label);
+            }
+          },
           ...(abortController ? { signal: abortController.signal } : {})
         },
         {
@@ -325,6 +382,9 @@ export default function App() {
       if (requestId !== wishRequestIdRef.current || abortController?.signal?.aborted) {
         return;
       }
+
+      setIsWaitingForLlm(false);
+      setExecutionStageLabel('');
 
       if (scenario) {
         if (shouldResetRunState) {
@@ -374,12 +434,16 @@ export default function App() {
         survived: false
       });
       vfxSystem.spawnFloatingText(480, 360, '⚠️ DIRECTOR ERROR!', '#ef4444', 16);
+      setIsWaitingForLlm(false);
+      setExecutionStageLabel('');
       setIsExecuting(false);
     }
   };
 
   const handleWishCompleted = (scenario) => {
     setIsExecuting(false);
+    setIsWaitingForLlm(false);
+    setExecutionStageLabel('');
     setIsCertificateMinimized(false);
     setActiveCertificate(scenario);
 
@@ -460,6 +524,8 @@ export default function App() {
     setActiveCertificate(null);
     setIsCertificateMinimized(false);
     setIsExecuting(false);
+    setIsWaitingForLlm(false);
+    setExecutionStageLabel('');
     setWishNumber(1);
     setSurvivedWishesCount(0);
     setCurrentDialogue({
@@ -669,7 +735,7 @@ export default function App() {
       {/* ======================================================== */}
       {/* MAIN VIEWPORT: DUAL-LAYER 960x540 CANVAS                 */}
       {/* ======================================================== */}
-      <main className="flex-1 w-full h-full relative flex items-center justify-center">
+      <main className="flex-1 w-full h-full relative flex items-center justify-center overflow-hidden">
         <GameCanvas
           theme={theme}
           settings={settings}
@@ -693,6 +759,8 @@ export default function App() {
           onMakeWish={handleMakeWish}
           onResetSandbox={handleResetSandbox}
           isExecuting={isExecuting}
+          executionLabel={isWaitingForLlm ? `${executionStageLabel || 'Summoning Genie...'} (${executionElapsedSec}s)` : ''}
+          onCancelWish={isWaitingForLlm ? handleCancelWish : undefined}
           theme={theme}
           wishNumber={wishNumber}
           maxWishes={maxWishes}

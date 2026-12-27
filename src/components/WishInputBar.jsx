@@ -1,34 +1,19 @@
-// Freeform Wish Input + Wish Orb Counter + Quick-Preset Chips + Action Controls
+// Freeform Wish Input + Wish Orb Counter + Action Controls
 import React, { useState } from 'react';
 import { audioSynth } from '../engine/audioSynth';
-import { Send, RotateCcw, Sparkles, CircleDot } from 'lucide-react';
+import { Send, RotateCcw, Sparkles, CircleDot, X } from 'lucide-react';
 
 export default function WishInputBar({
   onMakeWish,
   onResetSandbox,
   isExecuting,
+  executionLabel = '',
+  onCancelWish,
   theme,
   wishNumber = 1,
   maxWishes = 3
 }) {
   const [wishInput, setWishInput] = useState('');
-
-  const quickPresets = [
-    { label: '💰 Rich', text: 'I want to be rich' },
-    { label: '🦌 Million Bucks', text: 'I want a million bucks' },
-    { label: '🥪 Sandwich', text: 'Make me a sandwich' },
-    { label: '🚀 Fly', text: 'I want to fly' },
-    { label: '🔥 Hot', text: 'I want to be hot' },
-    { label: '💔 Girlfriend', text: 'I want a girlfriend' },
-    { label: '🧊 Freeze', text: 'I want peace and quiet' },
-    { label: '⚰️ Immortal', text: 'I want immortality' },
-    { label: '🕊️ World Peace', text: 'I want world peace' },
-    { label: '🎈 Balloons', text: 'I want to fly with balloons' },
-    { label: '📝 Exams (Tetris)', text: 'I want to pass my exams' },
-    { label: '🏎️ Sports Car', text: 'I want a sports car' },
-    { label: '🍵 Herbal Tea (Airtight)', text: 'I wish for a warm cup of herbal tea placed gently on the table' },
-    { label: '💵 $1 Bill (Airtight)', text: 'I wish for one legal tender dollar bill delivered peacefully into my open palm' }
-  ];
 
   const handleSubmit = (e) => {
     e?.preventDefault();
@@ -40,40 +25,12 @@ export default function WishInputBar({
     setWishInput('');
   };
 
-  const handleSelectPreset = (presetText) => {
-    if (isExecuting) return;
-    audioSynth.playButton();
-    onMakeWish(presetText);
-    setWishInput('');
-  };
-
   const isFinalWish = wishNumber >= maxWishes;
   const remainingOrbs = Math.max(0, maxWishes - (wishNumber - 1));
   const accentHex = isFinalWish ? '#f43f5e' : (theme?.chamberColors?.accentHex || '#ffd166');
 
   return (
-    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-[95%] sm:w-11/12 max-w-3xl z-40 select-none space-y-1.5 transition-all duration-300">
-      {/* Quick-Preset Chips Row (Auto-collapses during execution to uncover stage floor) */}
-      <div
-        className={`flex items-center gap-1.5 overflow-x-auto scrollbar-none transition-all duration-300 ${
-          isExecuting
-            ? 'max-h-0 opacity-0 pointer-events-none py-0'
-            : 'max-h-12 opacity-100 pb-1'
-        }`}
-      >
-        {quickPresets.map((chip, idx) => (
-          <button
-            key={idx}
-            type="button"
-            disabled={isExecuting}
-            onClick={() => handleSelectPreset(chip.text)}
-            className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-pixel font-bold bg-black/60 hover:bg-black/85 border border-slate-700/80 hover:border-amber-400 text-slate-300 hover:text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {chip.label}
-          </button>
-        ))}
-      </div>
-
+    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-[95%] sm:w-11/12 max-w-3xl z-40 select-none transition-all duration-300">
       {/* Main Bar: Input + Orb Counter + Grant + Reset Controls */}
       <form
         onSubmit={handleSubmit}
@@ -115,11 +72,24 @@ export default function WishInputBar({
 
         {/* Live Execution Indicator OR Text Input Field */}
         {isExecuting ? (
-          <div className="flex-1 min-w-0 flex items-center justify-center gap-2 py-1.5 px-3 rounded-xl bg-black/40 border border-amber-400/30 text-xs font-pixel text-amber-300 animate-pulse">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
-            <span className="tracking-wider uppercase font-bold truncate">
-              Executing Wish Choreography...
-            </span>
+          <div className="flex-1 min-w-0 flex items-center justify-between gap-2 py-1.5 px-3 rounded-xl bg-black/40 border border-amber-400/30 text-xs font-pixel text-amber-300">
+            <div className="flex items-center justify-center gap-2 min-w-0 flex-1 animate-pulse">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
+              <span className="tracking-wider uppercase font-bold truncate">
+                {executionLabel || 'Executing Wish Choreography...'}
+              </span>
+            </div>
+            {onCancelWish && (
+              <button
+                type="button"
+                aria-label="Cancel wish request"
+                onClick={onCancelWish}
+                className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-rose-200 text-[10px] font-bold uppercase tracking-wider transition-colors"
+              >
+                <X className="w-3 h-3" />
+                <span>Cancel</span>
+              </button>
+            )}
           </div>
         ) : (
           <>
