@@ -123,8 +123,11 @@ export class CellularAutomataEngine {
     const gridX = Math.max(0, Math.min(319, Math.floor(cx)));
     const gridY = Math.max(0, Math.min(179, Math.floor(cy)));
     const r = Math.max(1, Math.floor(radiusCells));
+    const safeCount = Number.isFinite(Number(count))
+      ? Math.max(0, Math.min(500, Math.floor(Number(count))))
+      : 0;
 
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < safeCount; i++) {
       const angle = random() * Math.PI * 2;
       const dist = random() * r;
       const gx = Math.max(0, Math.min(319, Math.floor(gridX + Math.cos(angle) * dist)));
@@ -330,8 +333,11 @@ export class CellularAutomataEngine {
         if (cell === CELL_TYPES.EMPTY || cell === CELL_TYPES.WALL) continue;
         this.stepStamp[idx] = stamp;
 
-        // 3. Ballistic Mode for high-velocity cells
-        if (Math.abs(this.vx[idx]) > 0.2 || Math.abs(this.vy[idx]) > 0.2) {
+        // 3. Zero velocity on FIRE/SPARK/SMOKE so they use cellular rules and expire normally
+        if (cell === CELL_TYPES.FIRE || cell === CELL_TYPES.SPARK || cell === CELL_TYPES.SMOKE) {
+          this.vx[idx] = 0;
+          this.vy[idx] = 0;
+        } else if (Math.abs(this.vx[idx]) > 0.2 || Math.abs(this.vy[idx]) > 0.2) {
           this.updateBallisticCell(x, y, idx, cell, onAcidContact);
           continue;
         }

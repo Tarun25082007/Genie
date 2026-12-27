@@ -12,6 +12,7 @@ import {
   renderPropBody
 } from '../src/engine/proceduralProps.js';
 import {
+  MAX_TOTAL_PROPS,
   registerPropBehavior,
   stepPropBehaviors,
   registerPropTween,
@@ -411,4 +412,5 @@ test('Regression: ENCAGE_PLAYER static cage bars are ignored by resolvePropTarge
 
   assert.deepEqual(lastTargets, [dynProp]);
   assert.deepEqual(allTargets, [dynProp]);
+  assert.equal(MAX_TOTAL_PROPS, 48);
 });

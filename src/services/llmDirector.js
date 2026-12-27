@@ -25,7 +25,7 @@ export function rollOutcomeMode(wishNumber = 1, maxWishes = 3, rng = Math.random
   return OUTCOME_MODES.LETHAL;
 }
 
-const META_WISH_LOOPHOLE_RE = /\b(?:cancel|nullify|void|revoke|undo|erase|delete|remove|block|disable|forbid|ban|prevent|stop|negate|skip|forfeit|free\s+(?:myself|me|us)|set\s+(?:myself|me|us)\s+free|release\s+(?:myself|me|us)|no\s+more\s+wishes|end\s+(?:this|the)\s+(?:game|curse|pact|contract|deal)|never\s+(?:kill|harm|hurt|die)|can'?t\s+(?:kill|harm|hurt)|cannot\s+(?:kill|harm|hurt)|swap\s+places?|lose\s+(?:your|the)\s+power|unwish|anti-?wish|paradox)\b/i;
+const META_WISH_LOOPHOLE_RE = /\b(?:(?:cancel|nullify|void|revoke|undo|erase|delete|remove|block|disable|forbid|ban|prevent|stop|negate|skip|forfeit|break|end|free\s+(?:myself|me|us)|set\s+(?:myself|me|us)\s+free|release\s+(?:myself|me|us))\b[\s\S]{0,30}\b(?:wish(?:es)?|pact|contract|curse|deal|game)\b|no\s+more\s+wishes|never\s+(?:kill|harm|hurt|die)|can'?t\s+(?:kill|harm|hurt)|cannot\s+(?:kill|harm|hurt)|swap\s+places?|lose\s+(?:your|the)\s+power|unwish|anti-?wish|wish\s+paradox|paradox\s+wish)\b/i;
 
 /**
  * Detects whether a Wish 3 submission explicitly attempts a meta-wish loophole
@@ -122,7 +122,7 @@ THE MANDATORY IRON LAWS:
    - Available verbs (mix atomic and compositional):
      * SPAWN_OBJECT: { prop_type: "CUSTOM_PROP" | "TETRIS_I" | "TETRIS_O" | "TETRIS_T" | "TETRIS_L" | "TETRIS_Z", x: 60..900, y: 60..460, vx, vy, mass: 5..950, scale: 2.0..6.0, restitution, count: 1..8, spread_x, anim_style } ("custom_prop" 16x16 "matrix" + "palette" is mandatory whenever SPAWN_OBJECT uses "CUSTOM_PROP")
      * DESTROY_JOINT: { joint: "neck" | "leftShoulder" | "rightShoulder" | "leftHip" | "rightHip" | "all", blood_burst }
-     * APPLY_FORCE: { target: "head" | "torso" | "leftArm" | "rightArm" | "leftLeg" | "rightLeg" | "all", fx, fy }
+     * APPLY_FORCE: { target: "head" | "torso" | "leftArm" | "rightArm" | "leftLeg" | "rightLeg" | "all", fx: -1.0..1.0, fy: -1.0..1.0 }
      * MUTATE_PART: { part: "head" | "torso" | "leftArm" | "rightArm" | "leftLeg" | "rightLeg" | "all", scale_x, scale_y, tint, explode_if_scale_above }
      * EMIT_PARTICLES: { type: "BLOOD" | "FIRE" | "ACID" | "ASH" | "GOLD" | "SPARK" | "WATER" | "LAVA" | "OIL" | "ICE" | "SMOKE" | "SAND", x, y, count, spread }
      * ATTACH_CONSTRAINT: { part: "head" | "torso" | "leftArm" | "rightArm", target_type: "WORLD" | "LAST_SPAWNED_PROP", world_x, world_y, stiffness, length }
@@ -208,7 +208,7 @@ TWEEN_PROP{target,to_x,to_y,to_angle,to_scale,duration_ms}
 RAGDOLL_STATE{state:"BURN"|"FREEZE"|"STRETCH"|"SQUASH"|"PETRIFY_STONE"|"LEVITATE"|"MANIC_PANIC",duration_ms}
 ARENA_HAZARD{hazard:"FLOOD_LAVA"|"FLOOD_ACID"|"FLOOD_WATER"|"FLOOD_GOLD"|"ACID_RAIN"|"METEOR_SHOWER"|"LASER_SWEEP"|"ENCAGE_PLAYER",duration_ms}
 MUTATE_PART{part:"head"|"torso"|"leftArm"|"rightArm"|"leftLeg"|"rightLeg"|"all",scale_x:0.25..2.8,scale_y:0.25..2.8,explode_if_scale_above}
-APPLY_FORCE{target,fx:-0.35..0.35,fy:-0.35..0.35}
+APPLY_FORCE{target,fx:-1.0..1.0,fy:-1.0..1.0}
 ATTACH_CONSTRAINT{part,target_type:"WORLD"|"LAST_SPAWNED_PROP",world_x,world_y,length}
 EMIT_PARTICLES{type:"BLOOD"|"FIRE"|"ACID"|"GOLD"|"SPARK"|"WATER"|"LAVA"|"OIL"|"ICE"|"SMOKE"|"SAND",x,y,count,spread}
 WORLD_MODIFIER{modifier:"GRAVITY"|"BLACK_HOLE"|"DELETE_FLOOR"|"CEILING_SPIKES",gravity_y,x,y,strength,duration_ms}
@@ -239,7 +239,7 @@ const MODEL_ID_RE = /^[a-zA-Z0-9._-]+$/;
 
 /**
  * Validates and normalizes an Ollama server endpoint URL.
- * Allows only http:/https: origins without embedded credentials.
+ * Allows only http:/https: loopback origins (localhost or 127.0.0.1) without embedded credentials.
  */
 export function validateOllamaEndpoint(rawEndpoint) {
   const candidate = String(rawEndpoint || 'http://localhost:11434').trim();
@@ -254,6 +254,9 @@ export function validateOllamaEndpoint(rawEndpoint) {
   }
   if (parsed.username || parsed.password) {
     throw new Error('Ollama endpoint URL must not include embedded credentials.');
+  }
+  if (parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1') {
+    throw new Error('Ollama endpoint must use localhost or 127.0.0.1 (non-loopback hosts are blocked by CSP).');
   }
   const cleanPath = parsed.pathname.replace(/\/+$/, '');
   return `${parsed.origin}${cleanPath}`;
@@ -441,6 +444,59 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 20000) {
   }
 }
 
+const MAX_TIMELINE_STEPS = 24;
+const MAX_SPAWN_PER_STEP = 8;
+const MAX_SPAWN_TOTAL_PROPS = 24;
+const MAX_PARTICLE_COUNT = 300;
+const MAX_PARTICLE_SPREAD = 120;
+const MAX_DIALOGUE_TEXT_LENGTH = 300;
+
+function clampDialogueText(value, maxLen = MAX_DIALOGUE_TEXT_LENGTH) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return trimmed.length > maxLen ? trimmed.slice(0, maxLen) : trimmed;
+}
+
+/**
+ * Enforces hard execution budgets on normalized choreography steps so no LLM
+ * response can freeze the browser tab or exhaust physics bodies.
+ */
+export function clampTimelineBudget(steps = []) {
+  if (!Array.isArray(steps)) return [];
+  const budgeted = [];
+  let remainingProps = MAX_SPAWN_TOTAL_PROPS;
+
+  for (const step of steps) {
+    if (budgeted.length >= MAX_TIMELINE_STEPS) break;
+    if (!step || typeof step !== 'object') continue;
+    const params = step.params && typeof step.params === 'object' ? { ...step.params } : {};
+
+    if (step.verb === 'SPAWN_OBJECT') {
+      if (remainingProps <= 0) continue;
+      const rawCount = Number(params.count);
+      const count = Number.isFinite(rawCount) ? Math.max(1, Math.min(MAX_SPAWN_PER_STEP, Math.round(rawCount))) : 1;
+      const allowed = Math.min(count, remainingProps);
+      remainingProps -= allowed;
+      params.count = allowed;
+    } else if (step.verb === 'EMIT_PARTICLES') {
+      const rawCount = Number(params.count);
+      params.count = Number.isFinite(rawCount)
+        ? Math.max(1, Math.min(MAX_PARTICLE_COUNT, Math.round(rawCount)))
+        : 80;
+      if (params.spread !== undefined) {
+        const rawSpread = Number(params.spread);
+        params.spread = Number.isFinite(rawSpread)
+          ? Math.max(1, Math.min(MAX_PARTICLE_SPREAD, rawSpread))
+          : 24;
+      }
+    }
+
+    budgeted.push({ ...step, params });
+  }
+
+  return budgeted;
+}
+
 export function sanitizeStage1Output(rawStage1, originalWish) {
   const parsed = parseJsonResponse(rawStage1);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
@@ -467,12 +523,19 @@ export function sanitizeStage1Output(rawStage1, originalWish) {
   const rawAnim = parsed.anim_style ?? parsed.deformation ?? parsed.sprite_anim;
   const normalizedAnim = normalizeSpriteDeformation(rawAnim);
 
-  const openingLine = typeof parsed.opening_line === 'string' && parsed.opening_line.trim()
-    ? parsed.opening_line.trim()
-    : parsed.genie_taunt.trim();
-  const aftermathLine = typeof parsed.aftermath_line === 'string' && parsed.aftermath_line.trim()
-    ? parsed.aftermath_line.trim()
-    : '';
+  const openingLine = clampDialogueText(
+    typeof parsed.opening_line === 'string' && parsed.opening_line.trim()
+      ? parsed.opening_line
+      : parsed.genie_taunt
+  );
+  const aftermathLine = clampDialogueText(
+    typeof parsed.aftermath_line === 'string' && parsed.aftermath_line.trim()
+      ? parsed.aftermath_line
+      : ''
+  );
+  const clampedExplanation = clampDialogueText(
+    hasExplanation ? parsed.loophole_explanation : openingLine
+  );
 
   return {
     survived,
@@ -480,7 +543,7 @@ export function sanitizeStage1Output(rawStage1, originalWish) {
     genie_taunt: openingLine,
     opening_line: openingLine,
     aftermath_line: aftermathLine,
-    loophole_explanation: hasExplanation ? parsed.loophole_explanation.trim() : openingLine,
+    loophole_explanation: clampedExplanation,
     voice_pitch: typeof parsed.voice_pitch === 'number' ? Math.max(0.5, Math.min(1.8, parsed.voice_pitch)) : 1.0,
     prop_visual_spec: typeof parsed.prop_visual_spec === 'string' && parsed.prop_visual_spec.trim()
       ? parsed.prop_visual_spec.trim()
@@ -517,7 +580,7 @@ export function normalizeChoreographySteps(rawTimeline) {
     }
   });
 
-  return flattened
+  const normalized = flattened
     .map((step, idx) => {
       const rawVerb = step?.verb ?? step?.action ?? step?.event;
       if (!step || typeof rawVerb !== 'string') return null;
@@ -560,6 +623,8 @@ export function normalizeChoreographySteps(rawTimeline) {
       };
     })
     .filter(Boolean);
+
+  return clampTimelineBudget(normalized);
 }
 
 export async function interpretWishWithDirector(
@@ -852,9 +917,9 @@ export async function interpretWishWithDirector(
     onProgress?.(provider === 'groq' ? 'Stage 1/2: Twisting wish (Groq)...' : 'Stage 1/2: Twisting wish (Gemini)...');
     let stage1Raw = '';
     if (provider === 'groq') {
-      stage1Raw = await queryGroq(cleanWish, candidateGroqKey || resolvedApiKey, credentials.model || 'llama-3.3-70b-versatile', stage1Prompt, twistSeed, signal);
+      stage1Raw = await queryGroq(cleanWish, candidateGroqKey || resolvedApiKey, 'llama-3.3-70b-versatile', stage1Prompt, twistSeed, signal);
     } else {
-      stage1Raw = await queryGemini(cleanWish, candidateGeminiKey || resolvedApiKey, credentials.model || DEFAULT_GEMINI_MODEL, stage1Prompt, twistSeed, signal);
+      stage1Raw = await queryGemini(cleanWish, candidateGeminiKey || resolvedApiKey, DEFAULT_GEMINI_MODEL, stage1Prompt, twistSeed, signal);
     }
 
     const stage1 = sanitizeStage1Output(stage1Raw, cleanWish);
@@ -950,10 +1015,10 @@ export async function interpretWishWithDirector(
   let rawResponse = '';
   if (provider === 'groq') {
     onProgress?.('Summoning via Groq Cloud...');
-    rawResponse = await queryGroq(cleanWish, resolvedApiKey, credentials.model || 'llama-3.3-70b-versatile', systemPrompt, twistSeed, signal);
+    rawResponse = await queryGroq(cleanWish, resolvedApiKey, 'llama-3.3-70b-versatile', systemPrompt, twistSeed, signal);
   } else if (provider === 'gemini') {
     onProgress?.('Summoning via Gemini Cloud...');
-    rawResponse = await queryGemini(cleanWish, resolvedApiKey, credentials.model || DEFAULT_GEMINI_MODEL, systemPrompt, twistSeed, signal);
+    rawResponse = await queryGemini(cleanWish, resolvedApiKey, DEFAULT_GEMINI_MODEL, systemPrompt, twistSeed, signal);
   }
 
   if (!parseJsonResponse(rawResponse)) {
@@ -973,6 +1038,10 @@ function isGroqReasoningModel(modelName = '') {
 
 function isGroqJsonValidationError(status, errText = '') {
   return status === 400 && /json_validate_failed|failed to validate json/i.test(String(errText));
+}
+
+function isGroqDecommissionedError(errText = '') {
+  return /model_decommissioned/i.test(String(errText));
 }
 
 async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed = Date.now(), signal = null) {
@@ -1034,6 +1103,7 @@ async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed = Date
           if (
             res.status !== 404 &&
             !/model_not_found/i.test(errText) &&
+            !isGroqDecommissionedError(errText) &&
             !isGroqJsonValidationError(res.status, errText)
           ) {
             throw lastError;
@@ -1113,6 +1183,7 @@ async function queryGroqStage2(apiKey, stage2UserPrompt, model = 'llama-3.1-8b-i
           if (
             res.status !== 404 &&
             !/model_not_found/i.test(errText) &&
+            !isGroqDecommissionedError(errText) &&
             !isGroqJsonValidationError(res.status, errText)
           ) {
             throw lastError;
@@ -1503,13 +1574,15 @@ export function sanitizeDirectorSchema(rawText, originalWish) {
     throw new Error('LLM Director response is missing required "survived" or "loophole_score" verdict.');
   }
 
-  const genieTaunt = typeof parsed.genie_taunt === 'string' ? parsed.genie_taunt.trim() : '';
+  const genieTaunt = clampDialogueText(parsed.genie_taunt);
   if (!genieTaunt) {
     throw new Error('LLM Director response is missing required "genie_taunt" dialogue.');
   }
-  const loopholeExplanation = typeof parsed.loophole_explanation === 'string' && parsed.loophole_explanation.trim()
-    ? parsed.loophole_explanation.trim()
-    : genieTaunt;
+  const loopholeExplanation = clampDialogueText(
+    typeof parsed.loophole_explanation === 'string' && parsed.loophole_explanation.trim()
+      ? parsed.loophole_explanation
+      : genieTaunt
+  );
 
   const llmTimeline = normalizeChoreographySteps(parsed.choreography_timeline);
   if (llmTimeline.length === 0) {
@@ -1555,12 +1628,16 @@ export function sanitizeDirectorSchema(rawText, originalWish) {
     throw new Error('LLM Director used SPAWN_OBJECT without a valid 16x16 custom_prop matrix and palette.');
   }
 
-  const openingLine = typeof parsed.opening_line === 'string' && parsed.opening_line.trim()
-    ? parsed.opening_line.trim()
-    : genieTaunt;
-  const aftermathLine = typeof parsed.aftermath_line === 'string' && parsed.aftermath_line.trim()
-    ? parsed.aftermath_line.trim()
-    : '';
+  const openingLine = clampDialogueText(
+    typeof parsed.opening_line === 'string' && parsed.opening_line.trim()
+      ? parsed.opening_line
+      : genieTaunt
+  );
+  const aftermathLine = clampDialogueText(
+    typeof parsed.aftermath_line === 'string' && parsed.aftermath_line.trim()
+      ? parsed.aftermath_line
+      : ''
+  );
 
   return {
     wishText: originalWish,

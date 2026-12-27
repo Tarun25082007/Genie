@@ -64,7 +64,7 @@ const ARENA_LEFT = 46;
 const ARENA_RIGHT = 914;
 const ARENA_TOP = 46;
 const ARENA_BOTTOM = 496;
-const MAX_TOTAL_PROPS = 48;
+export const MAX_TOTAL_PROPS = 48;
 
 let nextHandleId = 1;
 

@@ -10,6 +10,7 @@ import { audioSynth } from '../engine/audioSynth';
 import { vfxSystem } from '../engine/vfxSystem';
 import { random } from '../utils/prng';
 import {
+  MAX_TOTAL_PROPS,
   registerPropBehavior,
   stepPropBehaviors,
   registerPropTween,
@@ -303,13 +304,15 @@ export default function GameCanvas({
       // 1. SPAWN_OBJECT
       onSpawnObject: (params, customPropDef) => {
         if (!engineRef.current) return;
-        const newBodies = createPropFromVerb(params, customPropDef);
+        const availableSlots = Math.max(0, MAX_TOTAL_PROPS - propsRef.current.length);
+        if (availableSlots <= 0) return;
+        const newBodies = createPropFromVerb(params, customPropDef).slice(0, availableSlots);
         lastSpawnedPropsRef.current = newBodies;
         newBodies.forEach((body) => {
           propsRef.current.push(body);
           World.add(engineRef.current.world, body);
         });
-        if (params?.behavior) {
+        if (params?.behavior && newBodies.length > 0) {
           registerPropBehavior(
             propBehaviorsRef.current,
             { ...params, target: 'LAST_BATCH' },
@@ -439,6 +442,9 @@ export default function GameCanvas({
 
       // 8. Wish Outcome
       onWishCompleted: (scenario) => {
+        if (scenario && scenario.survived === false) {
+          ragdollRef.current?.kill(cellularGridRef.current, audioSynth);
+        }
         needsStageResetRef.current = true;
         if (onWishCompletedRef.current) onWishCompletedRef.current(scenario);
       }
@@ -598,7 +604,7 @@ export default function GameCanvas({
               const dist = Math.hypot(dx, dy) || 1;
               const cappedDist = Math.max(dist, 30);
               const m = b.mass || 1;
-              const forceMag = strength * m * 14;
+              const forceMag = strength * m * 0.4;
 
               Body.applyForce(b, b.position, {
                 x: (dx / cappedDist) * forceMag,
@@ -609,7 +615,7 @@ export default function GameCanvas({
               if (shouldSpaghettify && dist < 45 && ragdoll) {
                 const partKey = Object.keys(ragdoll.parts).find((k) => ragdoll.parts[k] === b);
                 if (partKey) {
-                  const curScaleY = ragdoll.partScale?.[partKey]?.y ?? 1;
+                  const curScaleY = ragdoll.partScales?.[partKey]?.y ?? 1;
                   if (!isHarmless || curScaleY < 1.8) {
                     ragdoll.mutatePart(
                       {

@@ -53,10 +53,14 @@ npm install
 ```
 
 ### 2. Configure AI Providers
-Copy `.env.example` to `.env` if you want pre-configured cloud keys or custom Ollama endpoints:
+Copy `.env.example` to `.env` if you want to customize local Ollama defaults:
 ```bash
 cp .env.example .env
 ```
+`.env` only reads local Ollama settings (`VITE_OLLAMA_ENDPOINT`, `VITE_OLLAMA_STRONG_MODEL`, `VITE_OLLAMA_WEAK_MODEL`). Do **not** place Groq or Gemini cloud API keys in `.env`—enter them inside the in-game Settings modal instead.
+
+Local Ollama endpoints are restricted to loopback addresses (`http://localhost` or `http://127.0.0.1`) to match the production CSP `connect-src` policy.
+
 If using local models with [Ollama](https://ollama.com/):
 ```bash
 ollama pull HammerAI/gemma-4-e4b-heretic:latest
@@ -91,7 +95,8 @@ tests/           Node test suites covering sprites, LLM director, choreography, 
 
 ## Security & Privacy
 
-- API keys in `.env` are gitignored (`.gitignore`) and never exposed outside your browser session.
+- `.env` is gitignored (`.gitignore`) and should only contain local Ollama defaults—never put cloud API keys in `VITE_*` variables because Vite embeds them into client JS bundles (`dist/`).
+- Ollama endpoint validation restricts URLs to loopback hosts (`localhost` and `127.0.0.1`), matching the build-only Content Security Policy injected by `vite.config.js`.
 - Cloud API keys entered in Settings are stored in `sessionStorage` (tab-only) by default, and persisted to `localStorage` only when you opt in to **Remember my API keys on this device**.
 - Runtime settings are stored locally in browser storage:
   - **Providers & Models:** `genie_provider`, `genie_stage2Provider`, `genie_geminiApiKey`, `genie_groqApiKey`, `genie_rememberApiKeys`, `genie_endpoint`, `genie_ollamaStrongModel`, `genie_ollamaWeakModel`, `genie_ollamaStage2Mode`, `genie_model_migrated_v2`

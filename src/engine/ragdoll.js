@@ -715,27 +715,53 @@ export class PlayerRagdoll {
     this.severJoint(jointName, caEngine, audioSynth);
   }
 
-  // APPLY_FORCE Atomic Verb
+  // Guaranteed fatal kill helper (severs neck if alive and ensures isDead === true)
+  kill(caEngine = null, synth = audioSynth) {
+    if (this.isDead) return;
+    this.health = 0;
+    this.severJoint('neck', caEngine, synth);
+    if (!this.isDead) {
+      this.isDead = true;
+      const body = this.parts.torso || this.parts.head;
+      if (body) {
+        vfxSystem.spawnSoul(body.position.x, body.position.y);
+        vfxSystem.spawnFloatingText(body.position.x, body.position.y - 30, 'R.I.P.', '#ef233c', 18);
+      }
+    }
+  }
+
+  // APPLY_FORCE Atomic Verb (normalized -1..1 impulse scaled by body mass)
   applyForceToPart(target, fx, fy) {
     const rawFx = Number(fx);
     const rawFy = Number(fy);
-    const cleanFx = Number.isFinite(rawFx) ? Math.max(-3.0, Math.min(3.0, rawFx)) : 0;
-    const cleanFy = Number.isFinite(rawFy) ? Math.max(-3.0, Math.min(3.0, rawFy)) : 0;
+    const normFx = Number.isFinite(rawFx) ? Math.max(-1.0, Math.min(1.0, rawFx)) : 0;
+    const normFy = Number.isFinite(rawFy) ? Math.max(-1.0, Math.min(1.0, rawFy)) : 0;
+
+    const applyTo = (part) => {
+      if (!part) return;
+      const mass = Number.isFinite(part.mass) && part.mass > 0 ? part.mass : 1;
+      Body.applyForce(part, part.position, {
+        x: normFx * 0.07 * mass,
+        y: normFy * 0.07 * mass
+      });
+    };
 
     if (target === 'all') {
-      Object.values(this.parts).forEach((part) => {
-        if (part) Body.applyForce(part, part.position, { x: cleanFx, y: cleanFy });
-      });
-    } else if (this.parts[target]) {
-      Body.applyForce(this.parts[target], this.parts[target].position, { x: cleanFx, y: cleanFy });
+      Object.values(this.parts).forEach(applyTo);
+    } else {
+      applyTo(this.parts[target]);
     }
   }
 
   // MUTATE_PART Atomic Verb
   mutatePart(params, caEngine = null, synth = audioSynth) {
-    const { part, scale_x = 1.0, scale_y = 1.0, tint, explode_if_scale_above = 2.4 } = params;
-    const safeSx = Number.isFinite(scale_x) && scale_x > 0 ? Math.max(0.25, Math.min(3.5, scale_x)) : 1.0;
-    const safeSy = Number.isFinite(scale_y) && scale_y > 0 ? Math.max(0.25, Math.min(3.5, scale_y)) : 1.0;
+    const { part, scale_x = 1.0, scale_y = 1.0, tint, explode_if_scale_above = 2.4 } = params || {};
+    const numSx = Number(scale_x);
+    const numSy = Number(scale_y);
+    const numExplode = Number(explode_if_scale_above);
+    const safeSx = Number.isFinite(numSx) && numSx > 0 ? Math.max(0.25, Math.min(3.5, numSx)) : 1.0;
+    const safeSy = Number.isFinite(numSy) && numSy > 0 ? Math.max(0.25, Math.min(3.5, numSy)) : 1.0;
+    const safeExplode = Number.isFinite(numExplode) && numExplode > 0 ? numExplode : 2.4;
 
     const baseDimensions = {
       head: [24, 24],
@@ -796,7 +822,7 @@ export class PlayerRagdoll {
         this.partTints[bodyKey] = tint;
       }
 
-      if (Math.max(nextScaleX, nextScaleY, safeSx, safeSy) >= explode_if_scale_above) {
+      if (Math.max(nextScaleX, nextScaleY, safeSx, safeSy) >= safeExplode) {
         this.explodePart(bodyKey, caEngine, synth);
       }
     };

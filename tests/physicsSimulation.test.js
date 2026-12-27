@@ -323,3 +323,28 @@ test('Regression: checkJointStress isHarmless guard, gravity-calibrated LEVITATE
   assert.ok(ragdoll.parts.head.force.y > headForceBefore);
   assert.equal(ragdoll.parts.torso.force.y, torsoForceBefore);
 });
+
+test('kill() sets isDead, applyForceToPart scales by mass, and mutatePart coerces string scales', () => {
+  const engine = createArenaWorld();
+  const ragdoll = new PlayerRagdoll(engine.world, 480, 440);
+
+  // applyForceToPart clamps fx/fy to [-1, 1] and multiplies by 0.07 * part.mass
+  const torso = ragdoll.parts.torso;
+  const fxBefore = torso.force.x;
+  const fyBefore = torso.force.y;
+  ragdoll.applyForceToPart('torso', 5.0, -5.0);
+  const expected = 0.07 * torso.mass;
+  assert.ok(Math.abs((torso.force.x - fxBefore) - expected) < 1e-6);
+  assert.ok(Math.abs((torso.force.y - fyBefore) + expected) < 1e-6);
+
+  // mutatePart coerces numeric string scale values
+  ragdoll.mutatePart({ part: 'head', scale_x: '1.5', scale_y: '1.5', explode_if_scale_above: '99' });
+  assert.deepEqual(ragdoll.partScales.head, { x: 1.5, y: 1.5 });
+
+  // kill() marks ragdoll dead and severs neck
+  assert.equal(ragdoll.isDead, false);
+  ragdoll.kill(null, null);
+  assert.equal(ragdoll.isDead, true);
+  assert.equal(ragdoll.constraints.neck.isBroken, true);
+  assert.equal(ragdoll.health, 0);
+});

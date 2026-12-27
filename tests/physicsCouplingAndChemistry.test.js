@@ -311,3 +311,34 @@ test('Regression: SMOKE persists >10 ticks and stainMask never stamps onto dynam
   }
   assert.equal(stainSum, 0, 'stainMask must not stamp onto dynamic bodies (solidMask === 2)');
 });
+
+test('FIRE, SPARK, and SMOKE with velocity zero out velocity and expire; spawnCircleGrid caps count at 500', () => {
+  const ca = new CellularAutomataEngine(320, 180);
+
+  // Fire with large initial velocity must not enter ballistic fall and must expire
+  ca.set(160, 80, CELL_TYPES.FIRE, 4, 8, 8);
+  ca.set(170, 80, CELL_TYPES.SPARK, 3, -6, 6);
+  ca.set(180, 80, CELL_TYPES.SMOKE, 2, 5, 5);
+
+  for (let i = 0; i < 6; i++) {
+    ca.step([]);
+  }
+
+  let fireCount = 0;
+  let sparkCount = 0;
+  for (let i = 0; i < ca.cells.length; i++) {
+    if (ca.cells[i] === CELL_TYPES.FIRE) fireCount++;
+    else if (ca.cells[i] === CELL_TYPES.SPARK) sparkCount++;
+  }
+  assert.equal(fireCount, 0, 'FIRE with initial velocity should tick down life and expire');
+  assert.equal(sparkCount, 0, 'SPARK with initial velocity should tick down life and expire');
+
+  // Verify spawnCircleGrid clamps count to at most 500 without freezing
+  const caCap = new CellularAutomataEngine(320, 180);
+  caCap.spawnCircleGrid(160, 90, 40, CELL_TYPES.SAND, 1e9);
+  let sandCount = 0;
+  for (let i = 0; i < caCap.cells.length; i++) {
+    if (caCap.cells[i] === CELL_TYPES.SAND) sandCount++;
+  }
+  assert.ok(sandCount > 0 && sandCount <= 500, `Expected <= 500 sand cells, got ${sandCount}`);
+});

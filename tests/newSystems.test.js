@@ -7,6 +7,9 @@ import {
   buildOutcomeModeDirective,
   validateAndRepairChoreography,
   validateOllamaEndpoint,
+  clampTimelineBudget,
+  normalizeChoreographySteps,
+  sanitizeDirectorSchema,
   sanitizeGeminiModelId,
   formatUpstreamError,
   testProviderConnection,
@@ -36,8 +39,12 @@ test('rollOutcomeMode enforces 10% CINEMATIC / 80% LITERAL / 10% LETHAL and alwa
 
 test('detectMetaWishLoophole catches meta-wish escapes on Wish 3 and ignores ordinary wishes', () => {
   assert.equal(detectMetaWishLoophole('I wish to cancel the third wish and nullify this curse'), true);
+  assert.equal(detectMetaWishLoophole('cancel this wish'), true);
+  assert.equal(detectMetaWishLoophole('no more wishes'), true);
   assert.equal(detectMetaWishLoophole('I wish you cannot kill me'), true);
   assert.equal(detectMetaWishLoophole('Set me free from this pact'), true);
+  assert.equal(detectMetaWishLoophole('stop the rain'), false);
+  assert.equal(detectMetaWishLoophole('remove the anvil'), false);
   assert.equal(detectMetaWishLoophole('I wish for 1kg of gold'), false);
   assert.equal(detectMetaWishLoophole('Make me a sandwich'), false);
   assert.equal(detectMetaWishLoophole('I want a sports car'), false);
@@ -262,6 +269,9 @@ test('Security & review regressions: CINEMATIC strips lethal flips, endpoint/mod
 
   // 2. [SEC-5] Endpoint & Gemini model sanitization
   assert.equal(validateOllamaEndpoint('http://127.0.0.1:11434///'), 'http://127.0.0.1:11434');
+  assert.equal(validateOllamaEndpoint('http://localhost:11434/'), 'http://localhost:11434');
+  assert.throws(() => validateOllamaEndpoint('http://192.168.1.50:11434'), /localhost or 127\.0\.0\.1/i);
+  assert.throws(() => validateOllamaEndpoint('http://example.com:11434'), /localhost or 127\.0\.0\.1/i);
   assert.throws(() => validateOllamaEndpoint('file:///etc/passwd'), /Unsupported Ollama endpoint scheme/i);
   assert.throws(() => validateOllamaEndpoint('http://user:pass@localhost:11434'), /embedded credentials/i);
   assert.equal(sanitizeGeminiModelId('../evil?x=1'), 'gemini-3.8-flash');
@@ -339,4 +349,107 @@ test('Security & review regressions: CINEMATIC strips lethal flips, endpoint/mod
     Math.abs(vfx60.shockwaves[0].radiusX - vfx120.shockwaves[0].radiusX) < 0.01,
     `Expected identical shockwave radius at 60Hz vs 120Hz (${vfx60.shockwaves[0].radiusX} vs ${vfx120.shockwaves[0].radiusX})`
   );
+});
+
+test('clampTimelineBudget & normalizeChoreographySteps cap steps, spawn counts, particle count: 1e9, spread, and dialogue length', () => {
+  const giantTimeline = [
+    { time_ms: 0, verb: 'EMIT_PARTICLES', params: { type: 'FIRE', x: 480, y: 200, count: 1e9, spread: 9999 } },
+    ...Array.from({ length: 30 }, (_, i) => ({
+      time_ms: i * 100,
+      verb: 'SPAWN_OBJECT',
+      params: { prop_type: 'TETRIS_O', x: 200, y: 120, count: 99 }
+    }))
+  ];
+
+  const normalized = normalizeChoreographySteps(giantTimeline);
+  assert.ok(normalized.length <= 24, `Expected <= 24 steps, got ${normalized.length}`);
+  assert.equal(normalized[0].params.count, 300);
+  assert.equal(normalized[0].params.spread, 120);
+
+  const spawns = normalized.filter((s) => s.verb === 'SPAWN_OBJECT');
+  assert.ok(spawns.every((s) => s.params.count >= 1 && s.params.count <= 8));
+  const totalProps = spawns.reduce((sum, s) => sum + s.params.count, 0);
+  assert.ok(totalProps <= 24, `Expected <= 24 total spawned props, got ${totalProps}`);
+
+  const clampedDirect = clampTimelineBudget([
+    { time_ms: 0, verb: 'EMIT_PARTICLES', params: { type: 'SPARK', count: 0, spread: 500 } }
+  ]);
+  assert.equal(clampedDirect[0].params.count, 1);
+  assert.equal(clampedDirect[0].params.spread, 120);
+
+  const sanitized = sanitizeDirectorSchema(
+    {
+      survived: true,
+      loophole_score: 70,
+      genie_taunt: 'A'.repeat(500),
+      loophole_explanation: 'B'.repeat(500),
+      choreography_timeline: [{ time_ms: 100, verb: 'EMIT_PARTICLES', params: { type: 'SPARK', count: 1e9, spread: 999 } }]
+    },
+    'long text test'
+  );
+  assert.equal(sanitized.genie_taunt.length, 300);
+  assert.equal(sanitized.loophole_explanation.length, 300);
+  assert.equal(sanitized.choreography_timeline[0].params.count, 300);
+  assert.equal(sanitized.choreography_timeline[0].params.spread, 120);
+});
+
+test('Cloud calls ignore credentials.model and Groq retries next model on HTTP 400 model_decommissioned', async () => {
+  const origFetch = globalThis.fetch;
+  const groqModelsSeen = [];
+  const geminiUrlsSeen = [];
+  const validPayload = JSON.stringify({
+    survived: true,
+    loophole_score: 70,
+    genie_taunt: 'Ok!',
+    loophole_explanation: 'Literal.',
+    choreography_timeline: [{ time_ms: 100, verb: 'EMIT_PARTICLES', params: { type: 'SPARK', count: 20 } }]
+  });
+
+  try {
+    globalThis.fetch = async (url, opts) => {
+      if (url.includes('api.groq.com')) {
+        const body = JSON.parse(opts.body);
+        groqModelsSeen.push(body.model);
+        if (groqModelsSeen.length === 1) {
+          return {
+            ok: false,
+            status: 400,
+            statusText: 'Bad Request',
+            text: async () => JSON.stringify({ error: { code: 'model_decommissioned', message: 'The model has been decommissioned' } })
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({ choices: [{ message: { content: validPayload } }] })
+        };
+      }
+      if (url.includes('generativelanguage.googleapis.com')) {
+        geminiUrlsSeen.push(url);
+        return {
+          ok: true,
+          json: async () => ({ candidates: [{ content: { parts: [{ text: validPayload }] } }] })
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const groqRes = await interpretWishWithDirector(
+      'I want tea',
+      'groq',
+      { apiKey: 'gsk_test_123', model: 'HammerAI/gemma-4-e4b-heretic:latest' }
+    );
+    assert.equal(groqRes.generation_source, 'groq');
+    assert.equal(groqModelsSeen.includes('HammerAI/gemma-4-e4b-heretic:latest'), false);
+    assert.equal(groqModelsSeen.length, 2);
+
+    const gemRes = await interpretWishWithDirector(
+      'I want tea',
+      'gemini',
+      { apiKey: 'AIza_test_123', model: 'HammerAI/gemma-4-e4b-heretic:latest' }
+    );
+    assert.equal(gemRes.generation_source, 'gemini');
+    assert.ok(geminiUrlsSeen.every((u) => !u.includes('gemma-4-e4b-heretic')));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

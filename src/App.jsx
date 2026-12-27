@@ -474,7 +474,6 @@ export default function App() {
 
     if (scenario.survived) {
       lastRunOutcomeRef.current = 'survived';
-      audioSynth.playChime();
       vfxSystem.spawnEmote(480, 400, 'HEART');
       vfxSystem.spawnFloatingText(
         480,
@@ -510,7 +509,6 @@ export default function App() {
       }
     } else {
       lastRunOutcomeRef.current = 'died';
-      audioSynth.playLaugh();
       vfxSystem.spawnFloatingText(480, 360, 'WISH TWISTED!', '#ef233c', 18);
     }
   };
