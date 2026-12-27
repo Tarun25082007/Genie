@@ -6,7 +6,8 @@ import {
   safeSetItem,
   safeRemoveItem,
   safeGetSessionItem,
-  safeSetSessionItem
+  safeSetSessionItem,
+  safeRemoveSessionItem
 } from '../utils/safeStorage';
 import { Settings, Volume2, Cpu, Key, CheckCircle2, AlertCircle, Loader2, X, Terminal, ExternalLink, Zap, Gauge } from 'lucide-react';
 
@@ -55,9 +56,56 @@ export default function SettingsModal({
     setTestStatus(null);
   };
 
+  const persistApiKey = (storageKey, val, remember) => {
+    if (val) safeSetSessionItem(storageKey, val);
+    else safeRemoveSessionItem(storageKey);
+
+    if (remember && val) {
+      safeSetItem(storageKey, val);
+    } else {
+      safeRemoveItem(storageKey);
+    }
+  };
+
+  const handleToggleRememberKeys = (nextRemember) => {
+    audioSynth.playButton();
+    const remember = Boolean(nextRemember);
+    safeSetItem('genie_rememberApiKeys', String(remember));
+    patchSettings((prev) => {
+      const groqKey = prev.credentials?.groqApiKey || safeGetSessionItem('genie_groqApiKey') || '';
+      const geminiKey = prev.credentials?.geminiApiKey || safeGetSessionItem('genie_geminiApiKey') || '';
+      persistApiKey('genie_groqApiKey', groqKey, remember);
+      persistApiKey('genie_geminiApiKey', geminiKey, remember);
+      return {
+        ...prev,
+        rememberApiKeys: remember
+      };
+    });
+  };
+
+  const handleClearSavedKeys = () => {
+    audioSynth.playButton();
+    safeRemoveSessionItem('genie_groqApiKey');
+    safeRemoveSessionItem('genie_geminiApiKey');
+    safeRemoveItem('genie_groqApiKey');
+    safeRemoveItem('genie_geminiApiKey');
+    safeRemoveItem('genie_apiKey');
+    patchSettings((prev) => ({
+      ...prev,
+      credentials: {
+        ...prev.credentials,
+        apiKey: '',
+        groqApiKey: '',
+        geminiApiKey: ''
+      }
+    }));
+    setTestStatus(null);
+  };
+
   const handleCredentialChange = (field, val) => {
     patchSettings((prev) => {
       const curProvider = prev.provider || 'ollama_strong';
+      const remember = Boolean(prev.rememberApiKeys);
       const nextCreds = {
         ...prev.credentials,
         [field]: val
@@ -65,22 +113,18 @@ export default function SettingsModal({
       if (field === 'apiKey') {
         if (curProvider === 'gemini') {
           nextCreds.geminiApiKey = val;
-          safeSetSessionItem('genie_geminiApiKey', val);
-          safeRemoveItem('genie_geminiApiKey');
+          persistApiKey('genie_geminiApiKey', val, remember);
         } else if (curProvider === 'groq') {
           nextCreds.groqApiKey = val;
-          safeSetSessionItem('genie_groqApiKey', val);
-          safeRemoveItem('genie_groqApiKey');
+          persistApiKey('genie_groqApiKey', val, remember);
         }
       } else if (field === 'groqApiKey') {
-        safeSetSessionItem('genie_groqApiKey', val);
-        safeRemoveItem('genie_groqApiKey');
+        persistApiKey('genie_groqApiKey', val, remember);
         if (curProvider === 'groq') {
           nextCreds.apiKey = val;
         }
       } else if (field === 'geminiApiKey') {
-        safeSetSessionItem('genie_geminiApiKey', val);
-        safeRemoveItem('genie_geminiApiKey');
+        persistApiKey('genie_geminiApiKey', val, remember);
         if (curProvider === 'gemini') {
           nextCreds.apiKey = val;
         }
@@ -541,6 +585,34 @@ export default function SettingsModal({
                 </div>
               </div>
             )}
+
+            {/* BYOK Storage Preference: Opt-in Remember on This Device */}
+            <div className="pt-2 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-[10px] text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.rememberApiKeys)}
+                  onChange={(e) => handleToggleRememberKeys(e.target.checked)}
+                  className="accent-amber-400 rounded cursor-pointer"
+                />
+                <span>
+                  Remember my API keys on this device{' '}
+                  <span className="text-slate-500 font-mono">
+                    ({settings.rememberApiKeys ? 'localStorage' : 'this tab only'})
+                  </span>
+                </span>
+              </label>
+
+              {(creds.groqApiKey || creds.geminiApiKey || creds.apiKey) && (
+                <button
+                  type="button"
+                  onClick={handleClearSavedKeys}
+                  className="text-[10px] px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 transition-colors"
+                >
+                  Clear Saved Keys
+                </button>
+              )}
+            </div>
 
             {/* Connection Tester Button & Status Banner */}
             <div className="pt-2 flex flex-wrap items-center justify-between gap-2">

@@ -118,6 +118,8 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
   );
   assert.match(hybridHtml, /id="hybrid-groq-api-key"/);
   assert.match(hybridHtml, /Groq API Key \(Stage 2 Instant Animator\)/);
+  assert.match(hybridHtml, /Remember my API keys on this device/);
+  assert.match(hybridHtml, /Clear Saved Keys/);
 
   const settingsSrc = await fs.readFile(path.resolve('src/components/SettingsModal.jsx'), 'utf8');
   assert.equal(/window\.(confirm|alert|prompt)/.test(settingsSrc), false);

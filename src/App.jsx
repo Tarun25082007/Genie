@@ -15,7 +15,8 @@ import {
   safeSetItem,
   safeRemoveItem,
   safeGetSessionItem,
-  safeSetSessionItem
+  safeSetSessionItem,
+  safeRemoveSessionItem
 } from './utils/safeStorage';
 import {
   Settings as SettingsIcon,
@@ -90,27 +91,35 @@ export default function App() {
       safeSetItem('genie_model_migrated_v2', 'true');
     }
 
+    const rememberApiKeys = safeGetItem('genie_rememberApiKeys') === 'true';
     const rawStage2Mode = safeGetItem('genie_ollamaStage2Mode');
     const savedStage2Mode = (rawStage2Mode === 'hybrid_groq' || rawStage2Mode === 'hybrid_gemini') ? rawStage2Mode : 'dual_local';
-    // Migrate any legacy plaintext keys out of localStorage into tab-scoped sessionStorage
+    // Load keys from sessionStorage first; fall back to localStorage when opted in (or legacy migration)
     const legacySharedKey = safeGetItem('genie_apiKey') || '';
-    const legacyGroqKey = safeGetItem('genie_groqApiKey') || '';
-    const legacyGeminiKey = safeGetItem('genie_geminiApiKey') || '';
+    const storedGroqKey = safeGetItem('genie_groqApiKey') || '';
+    const storedGeminiKey = safeGetItem('genie_geminiApiKey') || '';
     const savedGroqKey =
       safeGetSessionItem('genie_groqApiKey') ||
-      legacyGroqKey ||
+      storedGroqKey ||
       (legacySharedKey.startsWith('gsk_') ? legacySharedKey : '') ||
       '';
     const savedGeminiKey =
       safeGetSessionItem('genie_geminiApiKey') ||
-      legacyGeminiKey ||
+      storedGeminiKey ||
       (legacySharedKey.startsWith('AIza') ? legacySharedKey : '') ||
       '';
     if (savedGroqKey) safeSetSessionItem('genie_groqApiKey', savedGroqKey);
+    else safeRemoveSessionItem('genie_groqApiKey');
     if (savedGeminiKey) safeSetSessionItem('genie_geminiApiKey', savedGeminiKey);
+    else safeRemoveSessionItem('genie_geminiApiKey');
     if (legacySharedKey) safeRemoveItem('genie_apiKey');
-    if (legacyGroqKey) safeRemoveItem('genie_groqApiKey');
-    if (legacyGeminiKey) safeRemoveItem('genie_geminiApiKey');
+    if (rememberApiKeys) {
+      if (savedGroqKey) safeSetItem('genie_groqApiKey', savedGroqKey);
+      if (savedGeminiKey) safeSetItem('genie_geminiApiKey', savedGeminiKey);
+    } else {
+      if (storedGroqKey) safeRemoveItem('genie_groqApiKey');
+      if (storedGeminiKey) safeRemoveItem('genie_geminiApiKey');
+    }
 
     return {
       masterVolume: readClampedNumber('genie_masterVolume', 0.7, 0, 1),
@@ -118,6 +127,7 @@ export default function App() {
       ambientVolume: readClampedNumber('genie_ambientVolume', 0.3, 0, 1),
       isMuted: safeGetItem('genie_isMuted') === 'true',
       gravity: readClampedNumber('genie_gravity', 1.0, -1.0, 2.5),
+      rememberApiKeys,
       provider: savedProvider,
       credentials: {
         apiKey: savedProvider === 'gemini' ? savedGeminiKey : savedProvider === 'groq' ? savedGroqKey : '',
