@@ -402,7 +402,9 @@ export class CellularAutomataEngine {
       }
 
       const nextIdx = nextY * 320 + nextX;
-      if (this.solidMask[nextIdx] > 0 || (this.cells[nextIdx] !== CELL_TYPES.EMPTY && nextIdx !== currIdx)) {
+      const targetCell = this.cells[nextIdx];
+      const isPassableGas = targetCell === CELL_TYPES.SMOKE || targetCell === CELL_TYPES.FIRE;
+      if (this.solidMask[nextIdx] > 0 || (targetCell !== CELL_TYPES.EMPTY && !isPassableGas && nextIdx !== currIdx)) {
         hit = true;
         // Impact Handling (only stamp permanent stains onto static chamber walls)
         if (cell === CELL_TYPES.BLOOD && this.solidMask[nextIdx] === 1) {

@@ -2,7 +2,12 @@
 import React, { useState } from 'react';
 import { audioSynth } from '../engine/audioSynth';
 import { testProviderConnection, DEFAULT_OLLAMA_MODEL } from '../services/llmDirector';
-import { safeGetItem, safeSetItem } from '../utils/safeStorage';
+import {
+  safeSetItem,
+  safeRemoveItem,
+  safeGetSessionItem,
+  safeSetSessionItem
+} from '../utils/safeStorage';
 import { Settings, Volume2, Cpu, Key, CheckCircle2, AlertCircle, Loader2, X, Terminal, ExternalLink, Zap, Gauge } from 'lucide-react';
 
 const ALLOWED_PROVIDERS = new Set(['ollama_strong', 'ollama_weak', 'groq', 'gemini']);
@@ -30,14 +35,12 @@ export default function SettingsModal({
       if (newProvider === 'gemini') {
         apiKey =
           prev.credentials?.geminiApiKey ||
-          safeGetItem('genie_geminiApiKey') ||
-          (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GEMINI_API_KEY) ||
+          safeGetSessionItem('genie_geminiApiKey') ||
           '';
       } else if (newProvider === 'groq') {
         apiKey =
           prev.credentials?.groqApiKey ||
-          safeGetItem('genie_groqApiKey') ||
-          (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GROQ_API_KEY) ||
+          safeGetSessionItem('genie_groqApiKey') ||
           '';
       }
       return {
@@ -62,16 +65,27 @@ export default function SettingsModal({
       if (field === 'apiKey') {
         if (curProvider === 'gemini') {
           nextCreds.geminiApiKey = val;
-          safeSetItem('genie_geminiApiKey', val);
+          safeSetSessionItem('genie_geminiApiKey', val);
+          safeRemoveItem('genie_geminiApiKey');
         } else if (curProvider === 'groq') {
           nextCreds.groqApiKey = val;
-          safeSetItem('genie_groqApiKey', val);
+          safeSetSessionItem('genie_groqApiKey', val);
+          safeRemoveItem('genie_groqApiKey');
+        }
+      } else if (field === 'groqApiKey') {
+        safeSetSessionItem('genie_groqApiKey', val);
+        safeRemoveItem('genie_groqApiKey');
+        if (curProvider === 'groq') {
+          nextCreds.apiKey = val;
+        }
+      } else if (field === 'geminiApiKey') {
+        safeSetSessionItem('genie_geminiApiKey', val);
+        safeRemoveItem('genie_geminiApiKey');
+        if (curProvider === 'gemini') {
+          nextCreds.apiKey = val;
         }
       } else {
         safeSetItem(`genie_${field}`, val);
-        if (field === 'groqApiKey' && curProvider === 'groq') {
-          nextCreds.apiKey = val;
-        }
       }
       return {
         ...prev,
@@ -95,7 +109,11 @@ export default function SettingsModal({
     const isOllama = currentProvider === 'ollama_strong' || currentProvider === 'ollama_weak' || currentProvider === 'ollama';
     const hybridGroqKey =
       isOllama && creds.ollamaStage2Mode === 'hybrid_groq'
-        ? (creds.groqApiKey || safeGetItem('genie_groqApiKey') || '')
+        ? (creds.groqApiKey || safeGetSessionItem('genie_groqApiKey') || '')
+        : '';
+    const hybridGeminiKey =
+      isOllama && creds.ollamaStage2Mode === 'hybrid_gemini'
+        ? (creds.geminiApiKey || safeGetSessionItem('genie_geminiApiKey') || '')
         : '';
 
     const res = await testProviderConnection(
@@ -103,7 +121,8 @@ export default function SettingsModal({
       creds.apiKey,
       creds.endpoint,
       targetModel,
-      hybridGroqKey
+      hybridGroqKey,
+      hybridGeminiKey
     );
 
     setTestStatus({
@@ -315,7 +334,7 @@ export default function SettingsModal({
                         id="hybrid-groq-api-key"
                         type="password"
                         placeholder={`gsk_... (optional: falls back to local ${DEFAULT_OLLAMA_MODEL} offline)`}
-                        value={creds.groqApiKey ?? safeGetItem('genie_groqApiKey') ?? ''}
+                        value={creds.groqApiKey ?? safeGetSessionItem('genie_groqApiKey') ?? ''}
                         onChange={(e) => handleCredentialChange('groqApiKey', e.target.value)}
                         className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
                       />
@@ -344,7 +363,7 @@ export default function SettingsModal({
                         id="hybrid-gemini-api-key"
                         type="password"
                         placeholder={`AIza... (optional: falls back to local ${DEFAULT_OLLAMA_MODEL} offline)`}
-                        value={creds.geminiApiKey ?? safeGetItem('genie_geminiApiKey') ?? ''}
+                        value={creds.geminiApiKey ?? safeGetSessionItem('genie_geminiApiKey') ?? ''}
                         onChange={(e) => handleCredentialChange('geminiApiKey', e.target.value)}
                         className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
                       />

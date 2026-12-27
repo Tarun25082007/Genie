@@ -235,6 +235,148 @@ export function buildStage2CompilerPrompt(wishText, stage1 = {}, twistSeed = nul
   return lines.join('\n');
 }
 
+const MODEL_ID_RE = /^[a-zA-Z0-9._-]+$/;
+
+/**
+ * Validates and normalizes an Ollama server endpoint URL.
+ * Allows only http:/https: origins without embedded credentials.
+ */
+export function validateOllamaEndpoint(rawEndpoint) {
+  const candidate = String(rawEndpoint || 'http://localhost:11434').trim();
+  let parsed;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    throw new Error('Invalid Ollama endpoint URL. Use a valid http:// or https:// URL.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Unsupported Ollama endpoint scheme "${parsed.protocol}". Use http:// or https://.`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Ollama endpoint URL must not include embedded credentials.');
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.origin}${cleanPath}`;
+}
+
+/**
+ * Validates and URL-encodes a Gemini model identifier for safe URL path interpolation.
+ */
+export function sanitizeGeminiModelId(rawModel) {
+  const stripped = String(rawModel || DEFAULT_GEMINI_MODEL).trim().replace(/^models\//, '');
+  if (!stripped || !MODEL_ID_RE.test(stripped)) {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return encodeURIComponent(stripped);
+}
+
+/**
+ * Redacts API-key-like tokens and extracts a concise upstream error message for UI/logs.
+ */
+export function formatUpstreamError(rawText, status = 0, statusText = '') {
+  let message = '';
+  const trimmed = String(rawText || '').trim();
+  if (trimmed) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (typeof parsed?.error?.message === 'string') {
+        message = parsed.error.message;
+      } else if (typeof parsed?.error === 'string') {
+        message = parsed.error;
+      } else if (typeof parsed?.message === 'string') {
+        message = parsed.message;
+      }
+    } catch {
+      message = trimmed;
+    }
+  }
+  if (!message) {
+    message = statusText || (status ? `HTTP ${status}` : 'Unknown upstream error');
+  }
+  const redacted = message
+    .replace(/\bgsk_[A-Za-z0-9_-]{8,}\b/g, '[REDACTED]')
+    .replace(/\bAIza[0-9A-Za-z_-]{8,}\b/g, '[REDACTED]')
+    .replace(/([?&]key=)[^&\s]+/gi, '$1[REDACTED]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return redacted.length > 180 ? `${redacted.slice(0, 177)}...` : redacted;
+}
+
+/**
+ * Strips instant-kill joints, lethal arena modifiers, and gore particles when survived === true.
+ */
+export function enforceNonLethalTimeline(rawTimeline = []) {
+  const safeParticleMap = { BLOOD: 'SPARK', ACID: 'WATER', LAVA: 'GOLD' };
+  const safeHazardMap = { FLOOD_LAVA: 'FLOOD_GOLD', FLOOD_ACID: 'FLOOD_WATER', ACID_RAIN: 'FLOOD_WATER' };
+  const filtered = [];
+  for (const step of rawTimeline) {
+    if (step.verb === 'DESTROY_JOINT') {
+      const targetJoint = String(step.params?.joint || step.params?.joint_name || 'neck').trim().toLowerCase();
+      if (targetJoint === 'neck' || targetJoint === 'head' || targetJoint === 'all') {
+        continue;
+      }
+      filtered.push(step);
+      continue;
+    }
+    if (step.verb === 'WORLD_MODIFIER') {
+      const mod = String(step.params?.modifier || step.params?.type || '').toUpperCase();
+      if (mod === 'DELETE_FLOOR' || mod === 'CEILING_SPIKES') continue;
+    }
+    if (step.verb === 'CAMERA_FX') {
+      const eff = String(step.params?.effect || '').toUpperCase();
+      if (eff === 'RED_FLASH' || eff === 'RED_GORE_FLASH') continue;
+    }
+    if (step.verb === 'EMIT_PARTICLES') {
+      const rawType = String(step.params?.type || 'SPARK').toUpperCase();
+      filtered.push({
+        ...step,
+        params: {
+          ...step.params,
+          type: safeParticleMap[rawType] || rawType,
+          count: Math.min(Number(step.params?.count) || 80, 300)
+        }
+      });
+      continue;
+    }
+    if (step.verb === 'MUTATE_PART') {
+      const p = step.params || {};
+      filtered.push({
+        ...step,
+        params: {
+          ...p,
+          explode_if_scale_above: Math.max(Number(p.explode_if_scale_above) || 2.4, 999)
+        }
+      });
+      continue;
+    }
+    if (step.verb === 'RAGDOLL_STATE') {
+      filtered.push({
+        ...step,
+        params: {
+          ...(step.params || {}),
+          nonLethal: true
+        }
+      });
+      continue;
+    }
+    if (step.verb === 'ARENA_HAZARD') {
+      const rawHazard = String(step.params?.hazard || step.params?.type || '').toUpperCase();
+      const mappedHazard = safeHazardMap[rawHazard] || rawHazard;
+      filtered.push({
+        ...step,
+        params: {
+          ...(step.params || {}),
+          hazard: mappedHazard,
+          nonLethal: true
+        }
+      });
+      continue;
+    }
+    filtered.push(step);
+  }
+  return filtered;
+}
+
 function createAbortError(message = 'Request cancelled') {
   const err = new Error(message);
   err.name = 'AbortError';
@@ -443,13 +585,7 @@ export async function interpretWishWithDirector(
     throw new Error(`Unsupported LLM provider "${provider}". Select Ollama Strong, Ollama Weak, Groq Cloud, or Gemini 2.5 in Settings.`);
   }
 
-  const resolvedApiKey = credentials?.apiKey || (
-    provider === 'groq'
-      ? (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GROQ_API_KEY)
-      : provider === 'gemini'
-      ? (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GEMINI_API_KEY)
-      : ''
-  ) || '';
+  const resolvedApiKey = String(credentials?.apiKey || '').trim();
 
   if (isCloud && !resolvedApiKey) {
     throw new Error(`Missing ${provider === 'groq' ? 'Groq' : 'Gemini'} API key. Open Settings to configure your API key.`);
@@ -507,7 +643,9 @@ export async function interpretWishWithDirector(
   };
 
   if (isOllama) {
-    const endpoint = credentials.endpoint || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_ENDPOINT) || 'http://localhost:11434';
+    const endpoint = validateOllamaEndpoint(
+      credentials.endpoint || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_ENDPOINT) || 'http://localhost:11434'
+    );
     const strongModel = credentials.ollamaStrongModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_STRONG_MODEL) || DEFAULT_OLLAMA_MODEL;
     const weakModel = credentials.ollamaWeakModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_WEAK_MODEL) || DEFAULT_OLLAMA_MODEL;
     const isWeakProvider = provider === 'ollama_weak';
@@ -606,13 +744,11 @@ export async function interpretWishWithDirector(
       const candidateHybridGroqKey = (
         credentials.groqApiKey ||
         (credentials.apiKey && !String(credentials.apiKey).trim().startsWith('AIza') ? credentials.apiKey : '') ||
-        (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GROQ_API_KEY) ||
         ''
       ).trim();
       const candidateHybridGeminiKey = (
         credentials.geminiApiKey ||
         (credentials.apiKey && String(credentials.apiKey).trim().startsWith('AIza') ? credentials.apiKey : '') ||
-        (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GEMINI_API_KEY) ||
         ''
       ).trim();
       const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
@@ -751,11 +887,18 @@ async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed = Date
         if (content) return content;
       } else {
         const errText = await res.text();
-        lastError = new Error(`Groq model ${m} failed (${res.status}): ${errText}`);
+        const safeErr = formatUpstreamError(errText, res.status, res.statusText);
+        lastError = new Error(`Groq model ${m} failed (${res.status}): ${safeErr}`);
+        if (res.status !== 404 && !/model_not_found/i.test(errText)) {
+          throw lastError;
+        }
       }
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
+      if (/failed \((?!404\))\d+\)/.test(String(err?.message || ''))) {
+        throw err;
+      }
     }
   }
 
@@ -799,7 +942,8 @@ async function queryGroqStage2(apiKey, stage2UserPrompt, model = 'llama-3.1-8b-i
         lastError = new Error(`Groq Stage 2 (${m}) returned empty content`);
       } else {
         const errText = await res.text();
-        lastError = new Error(`Groq Stage 2 (${m}) HTTP ${res.status}: ${errText}`);
+        const safeErr = formatUpstreamError(errText, res.status, res.statusText);
+        lastError = new Error(`Groq Stage 2 (${m}) HTTP ${res.status}: ${safeErr}`);
         // Retry next live candidate model on 404/model_not_found; bail immediately on non-model errors like 401/500
         if (res.status !== 404 && !/model_not_found/i.test(errText)) {
           throw lastError;
@@ -829,13 +973,16 @@ async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Da
   let lastError = null;
   for (const m of candidateModels) {
     try {
-      const targetModel = m.replace('models/', '');
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const targetModel = sanitizeGeminiModelId(m);
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent`;
 
       const res = await fetchWithTimeout(url, {
         method: 'POST',
         signal,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [
@@ -855,11 +1002,18 @@ async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Da
         if (text) return text;
       } else {
         const errText = await res.text();
-        lastError = new Error(`Gemini model ${targetModel} failed (${res.status}): ${errText}`);
+        const safeErr = formatUpstreamError(errText, res.status, res.statusText);
+        lastError = new Error(`Gemini model ${targetModel} failed (${res.status}): ${safeErr}`);
+        if (res.status !== 404 && !/not_found/i.test(errText)) {
+          throw lastError;
+        }
       }
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
+      if (/failed \((?!404\))\d+\)/.test(String(err?.message || ''))) {
+        throw err;
+      }
     }
   }
 
@@ -879,12 +1033,15 @@ async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMIN
   let lastError = null;
   for (const m of candidateModels) {
     try {
-      const targetModel = m.replace('models/', '');
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const targetModel = sanitizeGeminiModelId(m);
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent`;
       const res = await fetchWithTimeout(url, {
         method: 'POST',
         signal,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: STAGE2_ANIMATION_COMPILER_PROMPT }] },
           contents: [{ role: 'user', parts: [{ text: stage2UserPrompt }] }],
@@ -900,11 +1057,19 @@ async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMIN
         const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
         if (text) return text;
       } else {
-        lastError = new Error(`Gemini Stage 2 (${targetModel}) HTTP ${res.status}: ${await res.text()}`);
+        const errText = await res.text();
+        const safeErr = formatUpstreamError(errText, res.status, res.statusText);
+        lastError = new Error(`Gemini Stage 2 (${targetModel}) HTTP ${res.status}: ${safeErr}`);
+        if (res.status !== 404 && !/not_found/i.test(errText)) {
+          throw lastError;
+        }
       }
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
+      if (/HTTP (?!404)\d+/.test(String(err?.message || ''))) {
+        throw err;
+      }
     }
   }
   throw lastError || new Error('All Gemini Stage 2 candidate models failed');
@@ -934,14 +1099,18 @@ async function queryOllama(wishText, endpoint, model, systemPrompt, twistSeed = 
     }
   };
 
-  const res = await fetchWithTimeout(`${endpoint.replace(/\/$/, '')}/api/generate`, {
+  const cleanEndpoint = validateOllamaEndpoint(endpoint);
+  const res = await fetchWithTimeout(`${cleanEndpoint}/api/generate`, {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   }, timeoutMs);
 
-  if (!res.ok) throw new Error(`Ollama HTTP ${res.status}: ${await res.text()}`);
+  if (!res.ok) {
+    const safeErr = formatUpstreamError(await res.text(), res.status, res.statusText);
+    throw new Error(`Ollama HTTP ${res.status}: ${safeErr}`);
+  }
   const data = await res.json();
   return data.response || '';
 }
@@ -1002,7 +1171,13 @@ function parseJsonResponse(rawText) {
 
 export function validateAndRepairChoreography(rawTimeline = [], options = {}) {
   const { survived = true, outcomeMode = OUTCOME_MODES.LITERAL } = options;
-  const timeline = Array.isArray(rawTimeline) ? [...rawTimeline] : [];
+  let timeline = Array.isArray(rawTimeline) ? [...rawTimeline] : [];
+
+  if (survived) {
+    // Re-enforce non-lethal guards whenever final outcome is survived=true
+    // (protects CINEMATIC and Wish 3 SECRET_META_LOOPHOLE flips after sanitization).
+    timeline = enforceNonLethalTimeline(timeline);
+  }
 
   if (!survived) {
     // Guarantee every LETHAL wish actually executes a decisive fatal beat + climax FX
@@ -1184,74 +1359,7 @@ export function sanitizeDirectorSchema(rawText, originalWish) {
   // When survived === true, allow non-lethal Monkey's-Paw torment (APPLY_FORCE, GRAVITY/BLACK_HOLE, MUTATE_PART)
   // and ONLY strip instant-kill neck/head/all DESTROY_JOINT, lethal floor-removal/ceiling-spike modifiers, and gore/acid splashes.
   if (survived) {
-    const safeParticleMap = { BLOOD: 'SPARK', ACID: 'WATER', LAVA: 'GOLD' };
-    const safeHazardMap = { FLOOD_LAVA: 'FLOOD_GOLD', FLOOD_ACID: 'FLOOD_WATER', ACID_RAIN: 'FLOOD_WATER' };
-    const filtered = [];
-    for (const step of timeline) {
-      if (step.verb === 'DESTROY_JOINT') {
-        const targetJoint = String(step.params?.joint || step.params?.joint_name || 'neck').trim().toLowerCase();
-        if (targetJoint === 'neck' || targetJoint === 'head' || targetJoint === 'all') {
-          continue;
-        }
-        filtered.push(step);
-        continue;
-      }
-      if (step.verb === 'WORLD_MODIFIER') {
-        const mod = String(step.params?.modifier || step.params?.type || '').toUpperCase();
-        if (mod === 'DELETE_FLOOR' || mod === 'CEILING_SPIKES') continue;
-      }
-      if (step.verb === 'CAMERA_FX') {
-        const eff = String(step.params?.effect || '').toUpperCase();
-        if (eff === 'RED_FLASH' || eff === 'RED_GORE_FLASH') continue;
-      }
-      if (step.verb === 'EMIT_PARTICLES') {
-        const rawType = String(step.params?.type || 'SPARK').toUpperCase();
-        filtered.push({
-          ...step,
-          params: {
-            ...step.params,
-            type: safeParticleMap[rawType] || rawType,
-            count: Math.min(Number(step.params?.count) || 80, 300)
-          }
-        });
-        continue;
-      }
-      if (step.verb === 'MUTATE_PART') {
-        const p = step.params || {};
-        filtered.push({
-          ...step,
-          params: {
-            ...p,
-            explode_if_scale_above: Math.max(Number(p.explode_if_scale_above) || 2.4, 999)
-          }
-        });
-        continue;
-      }
-      if (step.verb === 'RAGDOLL_STATE') {
-        filtered.push({
-          ...step,
-          params: {
-            ...(step.params || {}),
-            nonLethal: true
-          }
-        });
-        continue;
-      }
-      if (step.verb === 'ARENA_HAZARD') {
-        const rawHazard = String(step.params?.hazard || step.params?.type || '').toUpperCase();
-        const mappedHazard = safeHazardMap[rawHazard] || rawHazard;
-        filtered.push({
-          ...step,
-          params: {
-            ...(step.params || {}),
-            hazard: mappedHazard,
-            nonLethal: true
-          }
-        });
-        continue;
-      }
-      filtered.push(step);
-    }
+    const filtered = enforceNonLethalTimeline(timeline);
 
     if (filtered.length === 0) {
       throw new Error('LLM Director returned only forbidden lethal steps for a survived scenario.');
@@ -1291,15 +1399,8 @@ export function sanitizeDirectorSchema(rawText, originalWish) {
   };
 }
 
-export async function testProviderConnection(provider, apiKey, endpoint = '', targetModel = '', hybridGroqKey = '') {
-
-  const resolvedApiKey = apiKey || (
-    provider === 'groq'
-      ? (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GROQ_API_KEY)
-      : provider === 'gemini'
-      ? (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GEMINI_API_KEY)
-      : ''
-  ) || '';
+export async function testProviderConnection(provider, apiKey, endpoint = '', targetModel = '', hybridGroqKey = '', hybridGeminiKey = '') {
+  const resolvedApiKey = String(apiKey || '').trim();
 
   if (provider === 'groq') {
     if (!resolvedApiKey) return { success: false, message: 'Groq API Key is required.' };
@@ -1307,11 +1408,12 @@ export async function testProviderConnection(provider, apiKey, endpoint = '', ta
       const res = await fetchWithTimeout('https://api.groq.com/openai/v1/models', {
         headers: { 'Authorization': `Bearer ${resolvedApiKey}` }
       }, 6000);
+      const label = targetModel ? ` (${targetModel})` : '';
       return res.ok
-        ? { success: true, message: 'Groq API connection verified! (Llama-3.3 70B ready)' }
-        : { success: false, message: `Groq error: ${res.statusText || res.status}` };
+        ? { success: true, message: `Groq API connection verified!${label}` }
+        : { success: false, message: `Groq error (${res.status}): ${res.statusText || 'Request failed'}` };
     } catch (err) {
-      return { success: false, message: `Failed to connect to Groq: ${err.message}` };
+      return { success: false, message: `Failed to connect to Groq: ${formatUpstreamError(err.message)}` };
     }
   }
 
@@ -1319,24 +1421,30 @@ export async function testProviderConnection(provider, apiKey, endpoint = '', ta
     if (!resolvedApiKey) return { success: false, message: 'Gemini API Key is required.' };
     try {
       const res = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(resolvedApiKey)}`,
-        {},
+        'https://generativelanguage.googleapis.com/v1beta/models',
+        { headers: { 'x-goog-api-key': resolvedApiKey } },
         6000
       );
+      const label = targetModel ? ` (${targetModel})` : '';
       return res.ok
-        ? { success: true, message: 'Google Gemini API connection verified! (Gemini 3.8 Flash ready)' }
-        : { success: false, message: `Gemini error: ${res.statusText || res.status}` };
+        ? { success: true, message: `Google Gemini API connection verified!${label}` }
+        : { success: false, message: `Gemini error (${res.status}): ${res.statusText || 'Request failed'}` };
     } catch (err) {
-      return { success: false, message: `Failed to connect to Gemini: ${err.message}` };
+      return { success: false, message: `Failed to connect to Gemini: ${formatUpstreamError(err.message)}` };
     }
   }
 
   if (provider === 'ollama' || provider === 'ollama_strong' || provider === 'ollama_weak') {
-    const ep = endpoint || 'http://localhost:11434';
+    let ep;
     try {
-      const res = await fetchWithTimeout(`${ep.replace(/\/$/, '')}/api/tags`, {}, 6000);
+      ep = validateOllamaEndpoint(endpoint || 'http://localhost:11434');
+    } catch (urlErr) {
+      return { success: false, message: urlErr.message };
+    }
+    try {
+      const res = await fetchWithTimeout(`${ep}/api/tags`, {}, 6000);
       if (!res.ok) {
-        return { success: false, message: `Ollama error: ${res.statusText || res.status}` };
+        return { success: false, message: `Ollama error (${res.status}): ${res.statusText || 'Request failed'}` };
       }
       const data = await res.json();
       const installedModels = (data.models || []).map((m) => m.name || m.model || '');
@@ -1353,11 +1461,11 @@ export async function testProviderConnection(provider, apiKey, endpoint = '', ta
         });
 
         if (found) {
-          const cleanHybridKey = typeof hybridGroqKey === 'string' ? hybridGroqKey.trim() : '';
-          if (cleanHybridKey) {
+          const cleanHybridGroqKey = typeof hybridGroqKey === 'string' ? hybridGroqKey.trim() : '';
+          if (cleanHybridGroqKey) {
             try {
               const groqRes = await fetchWithTimeout('https://api.groq.com/openai/v1/models', {
-                headers: { 'Authorization': `Bearer ${cleanHybridKey}` }
+                headers: { 'Authorization': `Bearer ${cleanHybridGroqKey}` }
               }, 6000);
               if (!groqRes.ok) {
                 return {
@@ -1372,7 +1480,30 @@ export async function testProviderConnection(provider, apiKey, endpoint = '', ta
             } catch (groqErr) {
               return {
                 success: false,
-                message: `Ollama Online ("${targetModel}" ready), but Hybrid Groq check failed: ${groqErr.message}`
+                message: `Ollama Online ("${targetModel}" ready), but Hybrid Groq check failed: ${formatUpstreamError(groqErr.message)}`
+              };
+            }
+          }
+          const cleanHybridGeminiKey = typeof hybridGeminiKey === 'string' ? hybridGeminiKey.trim() : '';
+          if (cleanHybridGeminiKey) {
+            try {
+              const gemRes = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models', {
+                headers: { 'x-goog-api-key': cleanHybridGeminiKey }
+              }, 6000);
+              if (!gemRes.ok) {
+                return {
+                  success: false,
+                  message: `Ollama Online ("${targetModel}" ready), but Hybrid Gemini key failed: ${gemRes.statusText || gemRes.status}`
+                };
+              }
+              return {
+                success: true,
+                message: `Ollama Online! Model "${targetModel}" & Hybrid Gemini Stage 2 verified.`
+              };
+            } catch (gemErr) {
+              return {
+                success: false,
+                message: `Ollama Online ("${targetModel}" ready), but Hybrid Gemini check failed: ${formatUpstreamError(gemErr.message)}`
               };
             }
           }
@@ -1396,7 +1527,7 @@ export async function testProviderConnection(provider, apiKey, endpoint = '', ta
     } catch (err) {
       return {
         success: false,
-        message: `Could not reach Ollama at ${ep}. Make sure "ollama serve" is running (${err.message}).`
+        message: `Could not reach Ollama at ${ep}. Make sure "ollama serve" is running (${formatUpstreamError(err.message)}).`
       };
     }
   }

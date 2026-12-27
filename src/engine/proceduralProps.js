@@ -619,15 +619,24 @@ export function renderPropBody(ctx, body, timeMs = (typeof performance !== 'unde
         matrix: activeDef.matrix_frame2
       };
     }
-    // Prefer the rich 64x64 hybrid parametric sprite engine when visual_spec is provided or inferable
-    const parametricCanvas = getOffscreenParametricSprite(
-      custom.customDef.visual_spec || null,
-      custom.customDef.name || '',
-      64
-    );
-    const offscreen = parametricCanvas || getOffscreenPixelSprite(activeDef, custom.scale ?? activeDef.scale ?? 4);
-    if (offscreen) {
-      drawDeformedOffscreenSprite(ctx, offscreen, deform, flipX);
+    const pixelScale = custom.scale ?? activeDef.scale ?? 4;
+    const hasMatrix = Array.isArray(activeDef.matrix) && activeDef.matrix.length > 0;
+    // Prefer the LLM-generated 2-frame 16x16 matrix sprite when supplied; fall back to
+    // the parametric 64x64 sprite engine scaled to match the physics hitbox dimensions.
+    const matrixCanvas = hasMatrix ? getOffscreenPixelSprite(activeDef, pixelScale) : null;
+    if (matrixCanvas) {
+      drawDeformedOffscreenSprite(ctx, matrixCanvas, deform, flipX);
+    } else {
+      const gs = custom.growScale || 1;
+      const targetSize = Math.max(24, Math.min(192, Math.round((custom.width || (16 * pixelScale)) / gs)));
+      const parametricCanvas = getOffscreenParametricSprite(
+        custom.customDef.visual_spec || null,
+        custom.customDef.name || '',
+        targetSize
+      );
+      if (parametricCanvas) {
+        drawDeformedOffscreenSprite(ctx, parametricCanvas, deform, flipX);
+      }
     }
   } else if (propType === 'gold_bar') {
     const gs = custom.growScale || 1;

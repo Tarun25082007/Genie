@@ -1018,10 +1018,12 @@ test('interpretWishWithDirector aborts cleanly on caller signal, URL-encodes Gem
     assert.equal(res1.from_cache, undefined);
     assert.equal(res2.from_cache, undefined);
 
-    // 3. Gemini URL-encodes apiKey cleanly
+    // 3. Gemini sends apiKey via x-goog-api-key header (never in URL query string)
     let capturedUrl = '';
-    globalThis.fetch = async (url) => {
+    let capturedHeaders = null;
+    globalThis.fetch = async (url, opts) => {
       capturedUrl = url;
+      capturedHeaders = opts?.headers || {};
       return {
         ok: true,
         json: async () => ({
@@ -1044,7 +1046,8 @@ test('interpretWishWithDirector aborts cleanly on caller signal, URL-encodes Gem
       };
     };
     await interpretWishWithDirector('I want tea', 'gemini', { apiKey: 'AIza+key/with=chars&more' });
-    assert.ok(capturedUrl.includes('AIza%2Bkey%2Fwith%3Dchars%26more'));
+    assert.equal(capturedUrl.includes('key='), false);
+    assert.equal(capturedHeaders['x-goog-api-key'], 'AIza+key/with=chars&more');
 
     // 4. Caller AbortSignal throws AbortError cleanly
     const abortCtrl = new AbortController();

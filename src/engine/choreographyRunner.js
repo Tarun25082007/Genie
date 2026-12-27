@@ -6,6 +6,7 @@ export class ChoreographyRunner {
   constructor() {
     this.timeline = [];
     this.elapsedMs = 0;
+    this.wallElapsedMs = 0;
     this.isPlaying = false;
     this.currentScenario = null;
     this.seed = null;
@@ -50,9 +51,10 @@ export class ChoreographyRunner {
     };
   }
 
-  startScenario(scenario) {
+  startScenario(scenario, options = {}) {
     this.currentScenario = scenario;
     this.elapsedMs = 0;
+    this.wallElapsedMs = 0;
     this.isPlaying = true;
     this.seed = scenario.seed !== undefined && scenario.seed !== null
       ? deriveSeed(scenario.seed)
@@ -88,28 +90,31 @@ export class ChoreographyRunner {
     const rawTimeline = scenario.choreography_timeline || [];
     this.timeline = [...rawTimeline].sort((a, b) => a.time_ms - b.time_ms);
 
-    // Initial taunt dialogue
-    const baseFreq = Number(scenario.voice_base_freq) || 130;
-    const pitch = scenario.voice_pitch || 1.0;
-    if (this.handlers.onDialogueUpdate) {
-      this.handlers.onDialogueUpdate({
-        speaker: 'The Genie',
-        text: scenario.genie_taunt || 'Your wish is granted...',
-        loopholeScore: scenario.loophole_score ?? 95,
-        loopholeExplanation: scenario.loophole_explanation || '',
-        voicePitch: pitch,
-        voiceBaseFreq: baseFreq,
-        survived: scenario.survived
-      });
-    }
+    // Initial taunt dialogue (optional suppression avoids duplicate React updates when caller owns dialogue)
+    if (!options?.suppressInitialDialogue) {
+      const baseFreq = Number(scenario.voice_base_freq) || 130;
+      const pitch = scenario.voice_pitch || 1.0;
+      if (this.handlers.onDialogueUpdate) {
+        this.handlers.onDialogueUpdate({
+          speaker: 'The Genie',
+          text: scenario.genie_taunt || 'Your wish is granted...',
+          loopholeScore: scenario.loophole_score ?? 95,
+          loopholeExplanation: scenario.loophole_explanation || '',
+          voicePitch: pitch,
+          voiceBaseFreq: baseFreq,
+          survived: scenario.survived
+        });
+      }
 
-    audioSynth.playVoiceBlip(baseFreq * pitch, 0);
+      audioSynth.playVoiceBlip(baseFreq * pitch, 0);
+    }
   }
 
   update(dt) {
     if (!this.isPlaying) return;
 
-    // Apply slow motion if active
+    // Apply slow motion if active, while tracking unscaled wall time for completion cap
+    this.wallElapsedMs += dt * 1000;
     const effectiveDt = this.cameraFX.slowMotion ? dt * 0.35 : dt;
     this.elapsedMs += effectiveDt * 1000;
 
@@ -151,9 +156,9 @@ export class ChoreographyRunner {
       this.worldModifiers.blackHoleRestoreAtMs = null;
     }
 
-    // Completion check
+    // Completion check (uses unscaled wallElapsedMs once timeline finishes so slow-mo never drags the tail 3x)
     const maxTime = 4500;
-    if (this.timeline.length === 0 && this.elapsedMs > maxTime) {
+    if (this.timeline.length === 0 && Math.max(this.elapsedMs, this.wallElapsedMs) > maxTime) {
       this.isPlaying = false;
       this.cameraFX.slowMotion = false;
       this.cameraFX.slowMotionEndMs = null;
@@ -353,6 +358,7 @@ export class ChoreographyRunner {
   reset() {
     this.timeline = [];
     this.elapsedMs = 0;
+    this.wallElapsedMs = 0;
     this.isPlaying = false;
     this.currentScenario = null;
     this.seed = null;

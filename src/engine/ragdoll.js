@@ -1095,9 +1095,8 @@ export class PlayerRagdoll {
     const p = this.parts;
     const c = this.colors;
 
-    const renderBox = (body, w, h, defaultColor, border = null) => {
+    const renderBox = (bodyKey, body, w, h, defaultColor, border = null) => {
       if (!body) return;
-      const bodyKey = Object.keys(this.parts).find((k) => this.parts[k] === body);
       const pScale = (bodyKey && this.partScales?.[bodyKey]) || { x: 1, y: 1 };
       ctx.save();
       ctx.translate(body.position.x, body.position.y);
@@ -1151,8 +1150,8 @@ export class PlayerRagdoll {
       }
 
       if (this.state === 'BURNING') {
-        ctx.fillStyle = Math.random() > 0.5 ? '#ff4500' : '#ffd700';
-        ctx.fillRect(-w / 2 + Math.random() * w, -h / 2 - 6, 4, 6);
+        ctx.fillStyle = random() > 0.5 ? '#ff4500' : '#ffd700';
+        ctx.fillRect(-w / 2 + random() * w, -h / 2 - 6, 4, 6);
       }
 
       ctx.restore();
@@ -1199,15 +1198,15 @@ export class PlayerRagdoll {
     });
 
     // Legs
-    renderBox(p.leftLeg, 12, 40, c.pants, c.boots);
-    renderBox(p.rightLeg, 12, 40, c.pants, c.boots);
+    renderBox('leftLeg', p.leftLeg, 12, 40, c.pants, c.boots);
+    renderBox('rightLeg', p.rightLeg, 12, 40, c.pants, c.boots);
 
     // Torso
-    renderBox(p.torso, 28, 44, c.shirt);
+    renderBox('torso', p.torso, 28, 44, c.shirt);
 
     // Arms
-    renderBox(p.leftArm, 12, 36, c.shirt, c.skin);
-    renderBox(p.rightArm, 12, 36, c.shirt, c.skin);
+    renderBox('leftArm', p.leftArm, 12, 36, c.shirt, c.skin);
+    renderBox('rightArm', p.rightArm, 12, 36, c.shirt, c.skin);
 
     // Head
     if (p.head) {
@@ -1305,7 +1304,7 @@ export class PlayerRagdoll {
         ctx.arc(6, -2, 3.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ef4444';
-        ctx.fillRect(5 + (Math.random() - 0.5) * 1.5, -3 + (Math.random() - 0.5) * 1.5, 2, 2);
+        ctx.fillRect(5 + (random() - 0.5) * 1.5, -3 + (random() - 0.5) * 1.5, 2, 2);
 
         // Manic jagged grin with teeth
         ctx.fillStyle = '#000000';

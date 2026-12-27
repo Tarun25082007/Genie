@@ -301,33 +301,37 @@ export class VFXSystem {
   }
 
   // =========================================================================
-  // MAIN UPDATE LOOP (Called every 60FPS frame)
+  // MAIN UPDATE LOOP (Frame-rate independent; normalized to 60Hz steps)
   // =========================================================================
-  update(dt = 0.016) {
+  update(dt = 1 / 60) {
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.05, dt) : (1 / 60);
+    const step = safeDt * 60;
+
     // Decrement hit-stop micro-freeze
     if (this.hitStopFrames > 0) {
-      this.hitStopFrames--;
+      this.hitStopFrames = Math.max(0, this.hitStopFrames - step);
       return true; // Indicates physics should pause for this frame
     }
 
     // 1. Update Emote Bubbles
+    const emoteLerp = 1 - Math.pow(0.75, step);
     this.emotes.forEach((em) => {
-      em.scale += (em.targetScale - em.scale) * 0.25;
-      em.y += em.vy;
+      em.scale += (em.targetScale - em.scale) * emoteLerp;
+      em.y += em.vy * step;
       em.bounceOffset = Math.sin(em.life * 0.15) * 2.5;
-      em.life--;
+      em.life -= step;
       if (em.life < 20) {
-        em.alpha = em.life / 20;
+        em.alpha = Math.max(0, em.life / 20);
       }
     });
     this.emotes = this.emotes.filter((em) => em.life > 0);
 
     // 2. Update Bouncy Combat Text
     this.floatingTexts.forEach((ft) => {
-      ft.x += ft.vx;
-      ft.y += ft.vy;
-      ft.vy += 0.22; // Gravity
-      ft.scale = Math.max(1.0, ft.scale - 0.04);
+      ft.x += ft.vx * step;
+      ft.y += ft.vy * step;
+      ft.vy += 0.22 * step; // Gravity
+      ft.scale = Math.max(1.0, ft.scale - 0.04 * step);
 
       // Bounce on floor at y = 500
       if (ft.y >= 500 && ft.bounces > 0) {
@@ -336,26 +340,28 @@ export class VFXSystem {
         ft.bounces--;
       }
 
-      ft.life--;
+      ft.life -= step;
       if (ft.life < 25) {
-        ft.alpha = ft.life / 25;
+        ft.alpha = Math.max(0, ft.life / 25);
       }
     });
     this.floatingTexts = this.floatingTexts.filter((ft) => ft.life > 0);
 
     // 3. Update Debris Particles
+    const dragPow = Math.pow(0.75, step);
+    const rotDragPow = Math.pow(0.6, step);
     this.debris.forEach((deb) => {
-      deb.x += deb.vx;
-      deb.y += deb.vy;
-      deb.vy += deb.gravity;
-      deb.rotation += deb.rotSpeed;
+      deb.x += deb.vx * step;
+      deb.y += deb.vy * step;
+      deb.vy += deb.gravity * step;
+      deb.rotation += deb.rotSpeed * step;
 
       // Bounce on chamber floor at y = 504
       if (deb.y >= 502) {
         deb.y = 502;
         deb.vy = -deb.vy * deb.bounce;
-        deb.vx *= 0.75;
-        deb.rotSpeed *= 0.6;
+        deb.vx *= dragPow;
+        deb.rotSpeed *= rotDragPow;
       }
 
       // Chamber walls bounce
@@ -363,29 +369,29 @@ export class VFXSystem {
         deb.vx = -deb.vx * 0.6;
       }
 
-      deb.life--;
+      deb.life -= step;
       if (deb.life < 20) {
-        deb.alpha = deb.life / 20;
+        deb.alpha = Math.max(0, deb.life / 20);
       }
     });
     this.debris = this.debris.filter((deb) => deb.life > 0);
 
     // 4. Update Shockwaves
     this.shockwaves.forEach((sw) => {
-      sw.radiusX += sw.speed;
-      sw.radiusY += sw.speed * 0.18;
+      sw.radiusX += sw.speed * step;
+      sw.radiusY += sw.speed * 0.18 * step;
       sw.alpha = Math.max(0, 1.0 - (sw.radiusX / sw.maxRadiusX));
     });
     this.shockwaves = this.shockwaves.filter((sw) => sw.radiusX < sw.maxRadiusX && sw.alpha > 0);
 
     // 5. Update Ambient Dust Motes
     this.dustMotes.forEach((mote) => {
-      mote.phase = (mote.phase || 0) + 0.03;
-      mote.x += mote.vx + Math.sin(mote.phase) * 0.35;
-      mote.y += mote.vy;
+      mote.phase = (mote.phase || 0) + 0.03 * step;
+      mote.x += (mote.vx + Math.sin(mote.phase) * 0.35) * step;
+      mote.y += mote.vy * step;
 
       if (mote.life !== undefined) {
-        mote.life--;
+        mote.life -= step;
         if (mote.life < 20) mote.alpha = Math.max(0, mote.life / 20);
       } else {
         // Wrap around bounds for permanent ambient dust
@@ -398,30 +404,31 @@ export class VFXSystem {
 
     // 6. Update Ascending Souls
     this.ghosts.forEach((g) => {
-      g.phase += 0.08;
+      g.phase += 0.08 * step;
       g.x = g.baseX + Math.sin(g.phase) * 12;
-      g.y += g.vy;
-      g.life--;
+      g.y += g.vy * step;
+      g.life -= step;
       if (g.life < 30) {
-        g.alpha = g.life / 30;
+        g.alpha = Math.max(0, g.life / 30);
       }
     });
     this.ghosts = this.ghosts.filter((g) => g.life > 0 && g.y > 20);
 
     // 7. Update Speed Lines
+    const speedFadePow = Math.pow(0.88, step);
     this.speedLines.forEach((sl) => {
-      sl.x += sl.vx;
-      sl.y += sl.vy;
-      sl.life--;
-      sl.alpha *= 0.88;
+      sl.x += sl.vx * step;
+      sl.y += sl.vy * step;
+      sl.life -= step;
+      sl.alpha *= speedFadePow;
     });
     this.speedLines = this.speedLines.filter((sl) => sl.life > 0 && sl.alpha > 0.05);
 
     // 8. Decay Ground Cracks
     this.cracks.forEach((c) => {
-      c.life--;
+      c.life -= step;
       if (c.life < 60) {
-        c.alpha = c.life / 60;
+        c.alpha = Math.max(0, c.life / 60);
       }
     });
     this.cracks = this.cracks.filter((c) => c.life > 0);

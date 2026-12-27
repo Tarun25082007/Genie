@@ -10,7 +10,13 @@ import { audioSynth } from './engine/audioSynth';
 import { choreographyRunner } from './engine/choreographyRunner';
 import { vfxSystem } from './engine/vfxSystem';
 import { interpretWishWithDirector, DEFAULT_OLLAMA_MODEL, rollOutcomeMode } from './services/llmDirector';
-import { safeGetItem, safeSetItem } from './utils/safeStorage';
+import {
+  safeGetItem,
+  safeSetItem,
+  safeRemoveItem,
+  safeGetSessionItem,
+  safeSetSessionItem
+} from './utils/safeStorage';
 import {
   Settings as SettingsIcon,
   RotateCcw,
@@ -86,17 +92,25 @@ export default function App() {
 
     const rawStage2Mode = safeGetItem('genie_ollamaStage2Mode');
     const savedStage2Mode = (rawStage2Mode === 'hybrid_groq' || rawStage2Mode === 'hybrid_gemini') ? rawStage2Mode : 'dual_local';
+    // Migrate any legacy plaintext keys out of localStorage into tab-scoped sessionStorage
     const legacySharedKey = safeGetItem('genie_apiKey') || '';
+    const legacyGroqKey = safeGetItem('genie_groqApiKey') || '';
+    const legacyGeminiKey = safeGetItem('genie_geminiApiKey') || '';
     const savedGroqKey =
-      safeGetItem('genie_groqApiKey') ||
+      safeGetSessionItem('genie_groqApiKey') ||
+      legacyGroqKey ||
       (legacySharedKey.startsWith('gsk_') ? legacySharedKey : '') ||
-      import.meta.env?.VITE_GROQ_API_KEY ||
       '';
     const savedGeminiKey =
-      safeGetItem('genie_geminiApiKey') ||
+      safeGetSessionItem('genie_geminiApiKey') ||
+      legacyGeminiKey ||
       (legacySharedKey.startsWith('AIza') ? legacySharedKey : '') ||
-      import.meta.env?.VITE_GEMINI_API_KEY ||
       '';
+    if (savedGroqKey) safeSetSessionItem('genie_groqApiKey', savedGroqKey);
+    if (savedGeminiKey) safeSetSessionItem('genie_geminiApiKey', savedGeminiKey);
+    if (legacySharedKey) safeRemoveItem('genie_apiKey');
+    if (legacyGroqKey) safeRemoveItem('genie_groqApiKey');
+    if (legacyGeminiKey) safeRemoveItem('genie_geminiApiKey');
 
     return {
       masterVolume: readClampedNumber('genie_masterVolume', 0.7, 0, 1),
@@ -312,10 +326,13 @@ export default function App() {
         lastRunOutcomeRef.current = null;
 
         // Start scenario first so onScenarioStart resets the previous stage before spawning source banner VFX
-        choreographyRunner.startScenario({
-          ...scenario,
-          voice_base_freq: activeVoiceBaseFreq
-        });
+        choreographyRunner.startScenario(
+          {
+            ...scenario,
+            voice_base_freq: activeVoiceBaseFreq
+          },
+          { suppressInitialDialogue: true }
+        );
         setCurrentDialogue({
           speaker: customization?.genie?.name || theme.name.split(':')[1]?.trim() || theme.name,
           text: scenario.opening_line || scenario.genie_taunt,
@@ -647,7 +664,6 @@ export default function App() {
           theme={theme}
           settings={settings}
           customization={customization}
-          wishNumber={wishNumber}
           onDialogueUpdate={setCurrentDialogue}
           onWishCompleted={handleWishCompleted}
           resetTrigger={resetTrigger}

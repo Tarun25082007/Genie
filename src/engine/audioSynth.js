@@ -287,43 +287,39 @@ export class AudioSynth {
     osc.stop(now + 0.29);
   }
 
-  // 6. Demon Laugh: 5 descending staccato sawtooth notes (t + i * 0.13s) with formant filtering
+  // 6. Demon Laugh: 5 descending staccato sawtooth notes scheduled sample-accurately on Web Audio clock
   playDemonLaugh(baseFreq = 130) {
     this.unlock();
     if (!this.ctx || this.isMuted) return;
 
     const cleanBase = Math.max(40, Math.min(2000, Number.isFinite(Number(baseFreq)) ? Number(baseFreq) : 130));
     const intervals = [1.0, 0.92, 0.84, 0.74, 0.65];
+    const startAt = this.ctx.currentTime;
     intervals.forEach((ratio, idx) => {
-      const delay = idx * 0.13;
-      const timerId = setTimeout(() => {
-        this.pendingTimeouts.delete(timerId);
-        if (!this.ctx || this.isMuted || this.ctx.state === 'suspended') return;
-        const now = this.ctx.currentTime;
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        const filter = this.ctx.createBiquadFilter();
+      const noteStart = startAt + idx * 0.13;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
 
-        osc.type = 'sawtooth';
-        const f = cleanBase * ratio;
-        osc.frequency.setValueAtTime(f, now);
-        osc.frequency.exponentialRampToValueAtTime(f * 0.85, now + 0.11);
+      osc.type = 'sawtooth';
+      const f = cleanBase * ratio;
+      osc.frequency.setValueAtTime(f, noteStart);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.85, noteStart + 0.11);
 
-        filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(650, now);
-        filter.Q.setValueAtTime(4.0, now);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(650, noteStart);
+      filter.Q.setValueAtTime(4.0, noteStart);
 
-        gain.gain.setValueAtTime(0.35, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      gain.gain.setValueAtTime(0.001, noteStart);
+      gain.gain.setValueAtTime(0.35, noteStart + 0.002);
+      gain.gain.exponentialRampToValueAtTime(0.001, noteStart + 0.11);
 
-        osc.connect(filter);
-        filter.connect(gain);
-        gain.connect(this.sfxGain);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain);
 
-        osc.start(now);
-        osc.stop(now + 0.12);
-      }, delay * 1000);
-      this.pendingTimeouts.add(timerId);
+      osc.start(noteStart);
+      osc.stop(noteStart + 0.12);
     });
   }
 
@@ -804,6 +800,7 @@ export class AudioSynth {
 
     const scales = {
       djinn: [146.83, 155.56, 185.0, 196.0, 220.0, 233.08, 277.18, 293.66],
+      djinn_classic: [146.83, 155.56, 185.0, 196.0, 220.0, 233.08, 277.18, 293.66],
       arabian: [146.83, 155.56, 185.0, 196.0, 220.0, 233.08, 277.18, 293.66],
       arabian_nights: [146.83, 155.56, 185.0, 196.0, 220.0, 233.08, 277.18, 293.66],
       cyberpunk: [110.0, 130.81, 146.83, 164.81, 196.0, 220.0],

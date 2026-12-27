@@ -6,6 +6,10 @@ import {
   detectMetaWishLoophole,
   buildOutcomeModeDirective,
   validateAndRepairChoreography,
+  validateOllamaEndpoint,
+  sanitizeGeminiModelId,
+  formatUpstreamError,
+  testProviderConnection,
   interpretWishWithDirector
 } from '../src/services/llmDirector.js';
 import {
@@ -14,6 +18,7 @@ import {
   VALID_ARCHETYPES
 } from '../src/engine/parametricSpriteEngine.js';
 import { AudioSynth } from '../src/engine/audioSynth.js';
+import { VFXSystem } from '../src/engine/vfxSystem.js';
 
 test('rollOutcomeMode enforces 10% CINEMATIC / 80% LITERAL / 10% LETHAL and always forces LETHAL on Wish 3', () => {
   assert.equal(rollOutcomeMode(1, 3, () => 0.00), OUTCOME_MODES.CINEMATIC);
@@ -235,4 +240,103 @@ test('Hybrid Gemini mode runs local Stage 1 + Gemini Stage 2 preserving 16x16 pi
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test('Security & review regressions: CINEMATIC strips lethal flips, endpoint/model validation, error redaction, fail-fast cloud errors, hybrid Gemini tester, dt VFX', async () => {
+  // 1. [BUG-1] validateAndRepairChoreography strips lethal beats when final outcome is survived=true
+  const flipped = validateAndRepairChoreography(
+    [
+      { time_ms: 100, verb: 'DESTROY_JOINT', params: { joint: 'neck', blood_burst: 200 } },
+      { time_ms: 200, verb: 'WORLD_MODIFIER', params: { modifier: 'DELETE_FLOOR' } },
+      { time_ms: 300, verb: 'CAMERA_FX', params: { effect: 'RED_FLASH' } },
+      { time_ms: 400, verb: 'EMIT_PARTICLES', params: { type: 'BLOOD', x: 480, y: 200, count: 100 } },
+      { time_ms: 500, verb: 'ARENA_HAZARD', params: { hazard: 'FLOOD_LAVA', duration_ms: 1000 } }
+    ],
+    { survived: true, outcomeMode: OUTCOME_MODES.CINEMATIC }
+  );
+  assert.equal(flipped.some((s) => s.verb === 'DESTROY_JOINT' && s.params.joint === 'neck'), false);
+  assert.equal(flipped.some((s) => s.verb === 'WORLD_MODIFIER' && s.params.modifier === 'DELETE_FLOOR'), false);
+  assert.equal(flipped.some((s) => s.verb === 'CAMERA_FX' && s.params.effect === 'RED_FLASH'), false);
+  assert.equal(flipped.some((s) => s.verb === 'EMIT_PARTICLES' && s.params.type === 'BLOOD'), false);
+  assert.equal(flipped.some((s) => s.verb === 'ARENA_HAZARD' && s.params.hazard === 'FLOOD_GOLD' && s.params.nonLethal === true), true);
+
+  // 2. [SEC-5] Endpoint & Gemini model sanitization
+  assert.equal(validateOllamaEndpoint('http://127.0.0.1:11434///'), 'http://127.0.0.1:11434');
+  assert.throws(() => validateOllamaEndpoint('file:///etc/passwd'), /Unsupported Ollama endpoint scheme/i);
+  assert.throws(() => validateOllamaEndpoint('http://user:pass@localhost:11434'), /embedded credentials/i);
+  assert.equal(sanitizeGeminiModelId('../evil?x=1'), 'gemini-3.8-flash');
+  assert.equal(sanitizeGeminiModelId('models/gemini-2.5-flash'), 'gemini-2.5-flash');
+
+  // 3. [SEC-6] Error redaction & truncation
+  const redacted = formatUpstreamError(
+    JSON.stringify({ error: { message: 'Bad key gsk_1234567890abcdef and AIzaSy1234567890abcd ?key=secret999 ' + 'x'.repeat(250) } }),
+    401
+  );
+  assert.equal(redacted.includes('gsk_1234567890abcdef'), false);
+  assert.equal(redacted.includes('AIzaSy1234567890abcd'), false);
+  assert.equal(redacted.includes('secret999'), false);
+  assert.ok(redacted.includes('[REDACTED]'));
+  assert.ok(redacted.length <= 180);
+
+  // 4. [BUG-3] Gemini fails fast on HTTP 401 instead of retrying every candidate model
+  const origFetch = globalThis.fetch;
+  try {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      return {
+        ok: false,
+        status: 401,
+        statusText: 'Unauthorized',
+        text: async () => JSON.stringify({ error: { message: 'Invalid API key AIzaSySecretKey12345' } })
+      };
+    };
+    await assert.rejects(
+      () => interpretWishWithDirector('I want tea', 'gemini', { apiKey: 'AIzaSySecretKey12345' }),
+      (err) => err.message.includes('401') && !err.message.includes('AIzaSySecretKey12345')
+    );
+    assert.equal(calls, 1);
+
+    // 5. [BUG-4] testProviderConnection validates hybridGeminiKey
+    const checkedUrls = [];
+    const checkedHeaders = [];
+    globalThis.fetch = async (url, opts) => {
+      checkedUrls.push(url);
+      checkedHeaders.push(opts?.headers || {});
+      if (url.includes('/api/tags')) {
+        return {
+          ok: true,
+          json: async () => ({ models: [{ name: 'HammerAI/gemma-4-e4b-heretic:latest' }] })
+        };
+      }
+      return { ok: true, json: async () => ({}) };
+    };
+    const hybridRes = await testProviderConnection(
+      'ollama_strong',
+      '',
+      'http://127.0.0.1:11434',
+      'HammerAI/gemma-4-e4b-heretic:latest',
+      '',
+      'AIza_hybrid_check'
+    );
+    assert.equal(hybridRes.success, true);
+    assert.match(hybridRes.message, /Hybrid Gemini/i);
+    assert.ok(checkedUrls.some((u) => u.includes('generativelanguage.googleapis.com')));
+    assert.ok(checkedUrls.every((u) => !u.includes('key=')));
+    assert.ok(checkedHeaders.some((h) => h['x-goog-api-key'] === 'AIza_hybrid_check'));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // 6. [BUG-5] VFXSystem.update(dt) produces equivalent decay at 60Hz vs 120Hz
+  const vfx60 = new VFXSystem();
+  const vfx120 = new VFXSystem();
+  vfx60.spawnShockwave(480, 504, 1.0, '#ffffff');
+  vfx120.spawnShockwave(480, 504, 1.0, '#ffffff');
+  for (let i = 0; i < 6; i++) vfx60.update(1 / 60);
+  for (let i = 0; i < 12; i++) vfx120.update(1 / 120);
+  assert.ok(
+    Math.abs(vfx60.shockwaves[0].radiusX - vfx120.shockwaves[0].radiusX) < 0.01,
+    `Expected identical shockwave radius at 60Hz vs 120Hz (${vfx60.shockwaves[0].radiusX} vs ${vfx120.shockwaves[0].radiusX})`
+  );
 });

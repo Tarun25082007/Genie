@@ -519,6 +519,7 @@ export default function GameCanvas({
 
     let lastTime = performance.now();
     let physicsAccumulatorMs = 0;
+    let genieAccumulatorMs = 0;
     let blackHoleTick = 0;
     const FIXED_STEP_MS = 1000 / 60;
 
@@ -866,33 +867,38 @@ export default function GameCanvas({
         }
       }
 
-      // 5. Update Genie Procedural Animation
+      // 5. Update Genie Procedural Animation (locked to 60Hz steps & seeded PRNG)
       const activeTheme = themeRef.current;
       const genie = genieAnimRef.current;
-      genie.frame++;
-      genie.targetY = 220 + Math.sin(genie.frame * 0.05) * 16;
-      genie.y += (genie.targetY - genie.y) * 0.05;
-
       const genieCustom = customizationRef.current?.genie || activeTheme.genieDefaults;
-      if (genie.frame % 3 === 0) {
-        genie.smokeParticles.push({
-          x: genie.x + (Math.random() * 14 - 7),
-          y: genie.y + 36,
-          vx: (Math.random() - 0.5) * 1.5,
-          vy: 2.2 + Math.random() * 1.2,
-          radius: 14 + Math.random() * 8,
-          color: Math.random() > 0.5 ? genieCustom.primaryColor : genieCustom.secondaryColor,
-          alpha: 0.7,
-          life: 40
+      genieAccumulatorMs += dt * 1000;
+      if (genieAccumulatorMs > FIXED_STEP_MS * 3) genieAccumulatorMs = FIXED_STEP_MS * 3;
+      while (genieAccumulatorMs >= FIXED_STEP_MS) {
+        genieAccumulatorMs -= FIXED_STEP_MS;
+        genie.frame++;
+        genie.targetY = 220 + Math.sin(genie.frame * 0.05) * 16;
+        genie.y += (genie.targetY - genie.y) * 0.05;
+
+        if (genie.frame % 3 === 0) {
+          genie.smokeParticles.push({
+            x: genie.x + (random() * 14 - 7),
+            y: genie.y + 36,
+            vx: (random() - 0.5) * 1.5,
+            vy: 2.2 + random() * 1.2,
+            radius: 14 + random() * 8,
+            color: random() > 0.5 ? genieCustom.primaryColor : genieCustom.secondaryColor,
+            alpha: 0.7,
+            life: 40
+          });
+        }
+        genie.smokeParticles.forEach((sp) => {
+          sp.x += sp.vx;
+          sp.y += sp.vy;
+          sp.radius *= 0.97;
+          sp.alpha -= 0.016;
         });
+        genie.smokeParticles = genie.smokeParticles.filter((sp) => sp.alpha > 0 && sp.radius > 2);
       }
-      genie.smokeParticles.forEach((sp) => {
-        sp.x += sp.vx;
-        sp.y += sp.vy;
-        sp.radius *= 0.97;
-        sp.alpha -= 0.016;
-      });
-      genie.smokeParticles = genie.smokeParticles.filter((sp) => sp.alpha > 0 && sp.radius > 2);
 
       // ==========================================
       // LAYER 1: 960x540 Matter.js Physics Canvas
@@ -1157,8 +1163,8 @@ export default function GameCanvas({
       const steps = 7;
       for (let s = 1; s <= steps; s++) {
         const t = s / steps;
-        const lx = (genie.x + 24) + (480 - (genie.x + 24)) * t + (Math.random() - 0.5) * 16;
-        const ly = (genie.y - 24) + (80 - (genie.y - 24)) * t + (Math.random() - 0.5) * 16;
+        const lx = (genie.x + 24) + (480 - (genie.x + 24)) * t + (random() - 0.5) * 16;
+        const ly = (genie.y - 24) + (80 - (genie.y - 24)) * t + (random() - 0.5) * 16;
         ctx.lineTo(lx, ly);
       }
       ctx.stroke();
