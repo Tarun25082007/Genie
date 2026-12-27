@@ -176,8 +176,8 @@ Twist the wish literally — NEVER say "vague" or "lacks bounds".
 - survived=true (score 65..95): non-lethal ironic torment (cage, 0.25x shrink, ceiling tether, flood).
 - Never drop straight onto (480, 90); direct a 3-act sequence (0-4000ms) inside 960x540 (player x=480, y=440) with lateral spawns, behaviors, mutations, gravity, or hazards.
 - anim_style: WALK_BOUNCE|CHOMP|FLAP_WINGS|WOBBLE_SLIME|SPIN_SAW|PULSE_GLOW|FLOAT_WAVE.
-Return strict JSON only (<300 tokens):
-{"survived":false,"loophole_score":15,"genie_taunt":"...","opening_line":"...","aftermath_line":"...","loophole_explanation":"...","voice_pitch":1.0,"prop_visual_spec":"16x16 pixel object, colors, motion","anim_style":"CHOMP","animation_script":"Act1(0-600ms):... Act2(600-2200ms):... Act3(2200-4000ms):..."}`;
+Return strict JSON only (<220 tokens, concise phrases):
+{"survived":false,"loophole_score":15,"genie_taunt":"...","aftermath_line":"...","loophole_explanation":"...","voice_pitch":1.0,"prop_visual_spec":"16x16 pixel object, colors, motion","anim_style":"CHOMP","animation_script":"Act1(0-600ms):... Act2(600-2200ms):... Act3(2200-4000ms):..."}`;
 
 export const STAGE1_TWISTER_PROMPT_TEMPLATE = STAGE1_WISH_TWISTER_PROMPT;
 
@@ -399,7 +399,7 @@ function reconcileScoreWithSurvival(survived, rawScore) {
   return hasNum ? Math.max(0, Math.min(49, Math.round(rawScore))) : 20;
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 20000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 20000, readBody = null) {
   const externalSignal = options.signal || null;
   if (externalSignal?.aborted) {
     throw createAbortError();
@@ -408,29 +408,51 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 20000) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   let timer = null;
   let cancelledByCaller = false;
+  let timedOut = false;
   let onExternalAbort = null;
 
-  if (controller) {
-    timer = setTimeout(() => controller.abort(), timeoutMs);
-    if (externalSignal && typeof externalSignal.addEventListener === 'function') {
-      onExternalAbort = () => {
-        cancelledByCaller = true;
-        controller.abort();
-      };
-      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
-    }
+  let guardPromise = null;
+  if (controller || externalSignal) {
+    guardPromise = new Promise((_, reject) => {
+      if (controller) {
+        timer = setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+          const timeoutErr = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`);
+          timeoutErr.isTimeout = true;
+          reject(timeoutErr);
+        }, timeoutMs);
+      }
+      if (externalSignal && typeof externalSignal.addEventListener === 'function') {
+        onExternalAbort = () => {
+          cancelledByCaller = true;
+          controller?.abort();
+          reject(createAbortError());
+        };
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    });
+    guardPromise.catch(() => {});
   }
 
   try {
-    return await fetch(url, {
-      ...options,
-      signal: controller ? controller.signal : externalSignal || undefined
-    });
+    const work = (async () => {
+      const res = await fetch(url, {
+        ...options,
+        signal: controller ? controller.signal : externalSignal || undefined
+      });
+      if (typeof readBody === 'function') {
+        return await readBody(res);
+      }
+      return res;
+    })();
+    work.catch(() => {});
+    return guardPromise ? await Promise.race([work, guardPromise]) : await work;
   } catch (err) {
     if (cancelledByCaller || externalSignal?.aborted) {
       throw createAbortError();
     }
-    if (err?.name === 'AbortError') {
+    if (timedOut || err?.name === 'AbortError' || err?.isTimeout) {
       const timeoutErr = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`);
       timeoutErr.isTimeout = true;
       throw timeoutErr;
@@ -724,7 +746,7 @@ export async function interpretWishWithDirector(
       const stage1Prompt = `${populateStage1Prompt(themeContext, wishNumber, maxWishes)}\n${modeDirective}`;
       let stage1Raw = null;
       try {
-        onProgress?.(stage1Think ? 'Stage 1/2: Twisting wish (Think)...' : 'Stage 1/2: Twisting wish...');
+        onProgress?.(stage1Think ? 'Pondering your fate...' : 'Weighing your words...');
         stage1Raw = await queryOllama(cleanWish, endpoint, stage1Model, stage1Prompt, twistSeed, {
           numPredict: stage1Think ? 2048 : 450,
           temperature: 0.85,
@@ -738,7 +760,7 @@ export async function interpretWishWithDirector(
         if (stage1Think && timedOut) {
           console.warn(`Ollama Stage 1 (${stage1Model}, think=true) timed out; retrying Stage 1 locally with think=false.`);
           stage1UsedThink = false;
-          onProgress?.('Stage 1/2: Retrying in fast mode...');
+          onProgress?.('Weighing your words...');
           stage1Raw = await queryOllama(cleanWish, endpoint, stage1Model, stage1Prompt, twistSeed + 1, {
             numPredict: 450,
             temperature: 0.85,
@@ -825,7 +847,7 @@ export async function interpretWishWithDirector(
 
       if (stage2Mode === 'hybrid_groq' && isOnline && candidateHybridGroqKey) {
         try {
-          onProgress?.('Stage 2/2: Compiling via Groq...');
+          onProgress?.('Conjuring your curse...');
           const groqRaw = await queryGroqStage2(candidateHybridGroqKey, stage2Prompt, credentials.groqHybridModel || 'llama-3.1-8b-instant', signal);
           const groqParsed = parseJsonResponse(groqRaw);
           sanitized = compileAndValidateStage2(groqParsed);
@@ -837,7 +859,7 @@ export async function interpretWishWithDirector(
         }
       } else if (stage2Mode === 'hybrid_gemini' && isOnline && candidateHybridGeminiKey) {
         try {
-          onProgress?.('Stage 2/2: Compiling via Gemini...');
+          onProgress?.('Conjuring your curse...');
           const geminiModel = credentials.geminiHybridModel || DEFAULT_GEMINI_MODEL;
           const geminiRaw = await queryGeminiStage2(candidateHybridGeminiKey, stage2Prompt, geminiModel, signal);
           const geminiParsed = parseJsonResponse(geminiRaw);
@@ -852,7 +874,7 @@ export async function interpretWishWithDirector(
 
       if (!usedHybridGroq && !usedHybridGemini) {
         try {
-          onProgress?.('Stage 2/2: Compiling animation...');
+          onProgress?.('Conjuring your curse...');
           const stage2Raw = await queryOllama(cleanWish, endpoint, weakModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 1, {
             numPredict: 1400,
             temperature: 0.7,
@@ -869,7 +891,7 @@ export async function interpretWishWithDirector(
             console.warn(`Dual-stage Ollama Stage 2 (${weakModel}, think=false) failed (${weakStageErr?.message}); retrying Stage 2 on ${strongModel} (think=true)`);
             stage2UsedModel = strongModel;
             stage2UsedThink = true;
-            onProgress?.('Stage 2/2: Retrying animation...');
+            onProgress?.('Conjuring your curse...');
             const retryRaw = await queryOllama(cleanWish, endpoint, strongModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 2, {
               numPredict: 2048,
               temperature: 0.7,
@@ -914,7 +936,7 @@ export async function interpretWishWithDirector(
     const candidateGroqKey = (credentials.groqApiKey || (provider === 'groq' ? resolvedApiKey : '')).trim();
     const candidateGeminiKey = (credentials.geminiApiKey || (provider === 'gemini' ? resolvedApiKey : '')).trim();
 
-    onProgress?.(provider === 'groq' ? 'Stage 1/2: Twisting wish (Groq)...' : 'Stage 1/2: Twisting wish (Gemini)...');
+    onProgress?.('Reading the fine print...');
     let stage1Raw = '';
     if (provider === 'groq') {
       stage1Raw = await queryGroq(cleanWish, candidateGroqKey || resolvedApiKey, 'llama-3.3-70b-versatile', stage1Prompt, twistSeed, signal);
@@ -946,14 +968,14 @@ export async function interpretWishWithDirector(
       if (!candidateGroqKey) {
         throw new Error('Missing Groq API key for Executing Model. Open Settings to configure your Groq API key.');
       }
-      onProgress?.('Stage 2/2: Executing via Groq...');
+      onProgress?.('Sealing the pact...');
       stage2UsedModel = `groq:${credentials.groqHybridModel || 'llama-3.1-8b-instant'}`;
       stage2Raw = await queryGroqStage2(candidateGroqKey, stage2Prompt, credentials.groqHybridModel || 'llama-3.1-8b-instant', signal);
     } else if (explicitStage2 === 'gemini') {
       if (!candidateGeminiKey) {
         throw new Error('Missing Gemini API key for Executing Model. Open Settings to configure your Gemini API key.');
       }
-      onProgress?.('Stage 2/2: Executing via Gemini...');
+      onProgress?.('Sealing the pact...');
       const geminiModel = credentials.geminiHybridModel || DEFAULT_GEMINI_MODEL;
       stage2UsedModel = `gemini:${geminiModel}`;
       stage2Raw = await queryGeminiStage2(candidateGeminiKey, stage2Prompt, geminiModel, signal);
@@ -962,7 +984,7 @@ export async function interpretWishWithDirector(
         credentials.endpoint || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_ENDPOINT) || 'http://localhost:11434'
       );
       const weakModel = credentials.ollamaWeakModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_WEAK_MODEL) || DEFAULT_OLLAMA_MODEL;
-      onProgress?.('Stage 2/2: Executing via Ollama...');
+      onProgress?.('Sealing the pact...');
       stage2UsedModel = weakModel;
       stage2Raw = await queryOllama(cleanWish, endpoint, weakModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 1, {
         numPredict: 1400,
@@ -1014,10 +1036,10 @@ export async function interpretWishWithDirector(
 
   let rawResponse = '';
   if (provider === 'groq') {
-    onProgress?.('Summoning via Groq Cloud...');
+    onProgress?.('Weaving your wish...');
     rawResponse = await queryGroq(cleanWish, resolvedApiKey, 'llama-3.3-70b-versatile', systemPrompt, twistSeed, signal);
   } else if (provider === 'gemini') {
-    onProgress?.('Summoning via Gemini Cloud...');
+    onProgress?.('Weaving your wish...');
     rawResponse = await queryGemini(cleanWish, resolvedApiKey, DEFAULT_GEMINI_MODEL, systemPrompt, twistSeed, signal);
   }
 
@@ -1207,6 +1229,43 @@ async function queryGroqStage2(apiKey, stage2UserPrompt, model = 'llama-3.1-8b-i
   throw lastError || new Error('All Groq Stage 2 candidate models failed');
 }
 
+function extractGeminiResponseText(data) {
+  const parts = data?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return '';
+  return parts
+    .filter((part) => part && typeof part.text === 'string' && !part.thought)
+    .map((part) => part.text)
+    .join('');
+}
+
+function buildGeminiGenerationConfig(modelId, { temperature, maxOutputTokens, includeThinking = true }) {
+  const config = {
+    responseMimeType: 'application/json',
+    temperature,
+    maxOutputTokens
+  };
+  if (includeThinking) {
+    const cleanId = String(modelId || '').replace(/^models\//, '');
+    if (/^gemini-3/i.test(cleanId)) {
+      config.thinkingConfig = { thinkingLevel: 'LOW' };
+    } else if (/^gemini-2\.5/i.test(cleanId)) {
+      config.thinkingConfig = { thinkingBudget: 0 };
+    }
+  }
+  return config;
+}
+
+function describeGeminiInvalidResponse(data) {
+  const details = [];
+  const finishReason = data?.candidates?.[0]?.finishReason;
+  const blockReason = data?.promptFeedback?.blockReason;
+  const thoughtsTokens = data?.usageMetadata?.thoughtsTokenCount;
+  if (blockReason) details.push(`blockReason=${blockReason}`);
+  if (finishReason) details.push(`finishReason=${finishReason}`);
+  if (typeof thoughtsTokens === 'number' && thoughtsTokens > 0) details.push(`thoughts=${thoughtsTokens}`);
+  return details.length > 0 ? details.join(', ') : 'no text returned';
+}
+
 async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Date.now(), signal = null) {
   const candidateModels = [
     model,
@@ -1217,44 +1276,60 @@ async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Da
     'gemini-2.5-flash'
   ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
+  const sendRequest = async (targetModel, includeThinking) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent`;
+    return fetchWithTimeout(url, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [
+          { role: 'user', parts: [{ text: `PLAYER WISH: "${wishText}"\nTWIST SEED: ${twistSeed}` }] }
+        ],
+        generationConfig: buildGeminiGenerationConfig(targetModel, {
+          temperature: 0.9,
+          maxOutputTokens: 8192,
+          includeThinking
+        })
+      })
+    }, 30000);
+  };
+
   let lastError = null;
   for (const m of candidateModels) {
     try {
       const targetModel = sanitizeGeminiModelId(m);
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent`;
+      let res = await sendRequest(targetModel, true);
 
-      const res = await fetchWithTimeout(url, {
-        method: 'POST',
-        signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [
-            { role: 'user', parts: [{ text: `PLAYER WISH: "${wishText}"\nTWIST SEED: ${twistSeed}` }] }
-          ],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.9,
-            maxOutputTokens: 2048
+      if (!res.ok) {
+        let errText = await res.text();
+        if (res.status === 400 && /thinking/i.test(errText)) {
+          res = await sendRequest(targetModel, false);
+          if (!res.ok) {
+            errText = await res.text();
           }
-        })
-      }, 30000);
-
-      if (res.ok) {
-        const data = await res.json();
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) return text;
-      } else {
-        const errText = await res.text();
-        const safeErr = formatUpstreamError(errText, res.status, res.statusText);
-        lastError = new Error(`Gemini model ${targetModel} failed (${res.status}): ${safeErr}`);
-        if (res.status !== 404 && !/not_found/i.test(errText)) {
-          throw lastError;
+        }
+        if (!res.ok) {
+          const safeErr = formatUpstreamError(errText, res.status, res.statusText);
+          lastError = new Error(`Gemini model ${targetModel} failed (${res.status}): ${safeErr}`);
+          if (res.status !== 404 && !/not_found/i.test(errText)) {
+            throw lastError;
+          }
+          continue;
         }
       }
+
+      const data = await res.json();
+      const text = extractGeminiResponseText(data);
+      if (text && parseJsonResponse(text)) {
+        return text;
+      }
+      const diag = describeGeminiInvalidResponse(data);
+      lastError = new Error(`Gemini model ${targetModel} returned empty or unparseable JSON (${diag}).`);
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
@@ -1277,40 +1352,58 @@ async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMIN
     'gemini-2.5-flash'
   ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
+  const sendRequest = async (targetModel, includeThinking) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent`;
+    return fetchWithTimeout(url, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: STAGE2_ANIMATION_COMPILER_PROMPT }] },
+        contents: [{ role: 'user', parts: [{ text: stage2UserPrompt }] }],
+        generationConfig: buildGeminiGenerationConfig(targetModel, {
+          temperature: 0.7,
+          maxOutputTokens: 8192,
+          includeThinking
+        })
+      })
+    }, 20000);
+  };
+
   let lastError = null;
   for (const m of candidateModels) {
     try {
       const targetModel = sanitizeGeminiModelId(m);
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent`;
-      const res = await fetchWithTimeout(url, {
-        method: 'POST',
-        signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: STAGE2_ANIMATION_COMPILER_PROMPT }] },
-          contents: [{ role: 'user', parts: [{ text: stage2UserPrompt }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.7,
-            maxOutputTokens: 2400
+      let res = await sendRequest(targetModel, true);
+
+      if (!res.ok) {
+        let errText = await res.text();
+        if (res.status === 400 && /thinking/i.test(errText)) {
+          res = await sendRequest(targetModel, false);
+          if (!res.ok) {
+            errText = await res.text();
           }
-        })
-      }, 20000);
-      if (res.ok) {
-        const data = await res.json();
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) return text;
-      } else {
-        const errText = await res.text();
-        const safeErr = formatUpstreamError(errText, res.status, res.statusText);
-        lastError = new Error(`Gemini Stage 2 (${targetModel}) HTTP ${res.status}: ${safeErr}`);
-        if (res.status !== 404 && !/not_found/i.test(errText)) {
-          throw lastError;
+        }
+        if (!res.ok) {
+          const safeErr = formatUpstreamError(errText, res.status, res.statusText);
+          lastError = new Error(`Gemini Stage 2 (${targetModel}) HTTP ${res.status}: ${safeErr}`);
+          if (res.status !== 404 && !/not_found/i.test(errText)) {
+            throw lastError;
+          }
+          continue;
         }
       }
+
+      const data = await res.json();
+      const text = extractGeminiResponseText(data);
+      if (text && parseJsonResponse(text)) {
+        return text;
+      }
+      const diag = describeGeminiInvalidResponse(data);
+      lastError = new Error(`Gemini Stage 2 (${targetModel}) returned empty or unparseable JSON (${diag}).`);
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
@@ -1348,18 +1441,18 @@ async function queryOllama(wishText, endpoint, model, systemPrompt, twistSeed = 
   };
 
   const cleanEndpoint = validateOllamaEndpoint(endpoint);
-  const res = await fetchWithTimeout(`${cleanEndpoint}/api/generate`, {
+  const data = await fetchWithTimeout(`${cleanEndpoint}/api/generate`, {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
-  }, timeoutMs);
-
-  if (!res.ok) {
-    const safeErr = formatUpstreamError(await res.text(), res.status, res.statusText);
-    throw new Error(`Ollama HTTP ${res.status}: ${safeErr}`);
-  }
-  const data = await res.json();
+  }, timeoutMs, async (res) => {
+    if (!res.ok) {
+      const safeErr = formatUpstreamError(await res.text(), res.status, res.statusText);
+      throw new Error(`Ollama HTTP ${res.status}: ${safeErr}`);
+    }
+    return res.json();
+  });
   return data.response || '';
 }
 

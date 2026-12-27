@@ -321,7 +321,7 @@ test('interpretWishWithDirector configures cloud token limits (2048), chains oll
     assert.equal(capturedCalls[0].body.max_tokens, 2048);
     assert.equal(capturedCalls[0].body.temperature, 0.9);
 
-    // 3. Gemini maxOutputTokens: 2048
+    // 3. Gemini maxOutputTokens: 8192 + thinkingLevel: LOW (so thinking tokens do not truncate JSON)
     capturedCalls.length = 0;
     globalThis.fetch = async (url, opts) => {
       capturedCalls.push({ url, body: JSON.parse(opts.body) });
@@ -336,7 +336,8 @@ test('interpretWishWithDirector configures cloud token limits (2048), chains oll
     const geminiRes = await interpretWishWithDirector('I want wings', 'gemini', { apiKey: 'test-gemini-key' });
     assert.equal(geminiRes.generation_source, 'gemini');
     assert.equal(geminiRes.fallback_used, undefined);
-    assert.equal(capturedCalls[0].body.generationConfig.maxOutputTokens, 2048);
+    assert.equal(capturedCalls[0].body.generationConfig.maxOutputTokens, 8192);
+    assert.deepEqual(capturedCalls[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
     assert.equal(capturedCalls[0].body.generationConfig.temperature, 0.9);
     assert.ok(capturedCalls[0].body.systemInstruction?.parts?.[0]?.text.includes('choreography_timeline'));
 
@@ -1230,5 +1231,155 @@ test('Mixed 2-row pipeline runs Groq Stage 1 (thinking) -> Ollama Weak Stage 2 (
     assert.equal(res.custom_prop.name, 'TINY_BELL');
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('Regression: Gemini skips thought parts, joins text parts, retries thinkingConfig 400, and surfaces MAX_TOKENS diagnostics', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    // 1. Skips thought:true part and joins remaining JSON text parts
+    const calls = [];
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), body: JSON.parse(opts.body) });
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                { thought: true, text: 'Let me think about a clever twist...' },
+                { text: '{"survived": true, "loophole_score": 72, "genie_taunt": "Split JSON!", ' },
+                { text: '"choreography_timeline": [{"time_ms": 100, "verb": "EMIT_PARTICLES", "params": {"type": "SPARK", "count": 20}}]}' }
+              ]
+            }
+          }]
+        }),
+        text: async () => ''
+      };
+    };
+    const okRes = await interpretWishWithDirector('I want fireworks', 'gemini', { apiKey: 'AIza_test_parts' });
+    assert.equal(okRes.generation_source, 'gemini');
+    assert.equal(okRes.genie_taunt, 'Split JSON!');
+    assert.equal(calls[0].body.generationConfig.maxOutputTokens, 8192);
+    assert.deepEqual(calls[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
+
+    // 2. Retries same model once without thinkingConfig on HTTP 400 mentioning thinking
+    calls.length = 0;
+    globalThis.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      calls.push({ url: String(url), body });
+      if (calls.length === 1) {
+        return {
+          ok: false,
+          status: 400,
+          statusText: 'Bad Request',
+          text: async () => JSON.stringify({ error: { message: 'thinkingLevel is not supported by this model' } })
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{
+            finishReason: 'STOP',
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  survived: true,
+                  loophole_score: 68,
+                  genie_taunt: 'Fallback worked!',
+                  choreography_timeline: [{ time_ms: 100, verb: 'EMIT_PARTICLES', params: { type: 'SPARK', count: 10 } }]
+                })
+              }]
+            }
+          }]
+        }),
+        text: async () => ''
+      };
+    };
+    const retryRes = await interpretWishWithDirector('I want a spark', 'gemini', { apiKey: 'AIza_test_retry' });
+    assert.equal(retryRes.genie_taunt, 'Fallback worked!');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].url, calls[1].url);
+    assert.ok(calls[0].body.generationConfig.thinkingConfig);
+    assert.equal(calls[1].body.generationConfig.thinkingConfig, undefined);
+
+    // 3. Truncated MAX_TOKENS JSON retries next candidate (including gemini-2.5-flash with thinkingBudget: 0) and reports diagnostic reason
+    calls.length = 0;
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), body: JSON.parse(opts.body) });
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{
+            finishReason: 'MAX_TOKENS',
+            content: { parts: [{ text: '{"survived": true, "genie_taunt": "cut off' }] }
+          }],
+          usageMetadata: { thoughtsTokenCount: 2048 }
+        }),
+        text: async () => ''
+      };
+    };
+    await assert.rejects(
+      () => interpretWishWithDirector('I want a castle', 'gemini', { apiKey: 'AIza_test_trunc' }),
+      /finishReason=MAX_TOKENS.*thoughts=2048/
+    );
+    const gemini25Call = calls.find((c) => c.url.includes('gemini-2.5-flash'));
+    assert.ok(gemini25Call);
+    assert.deepEqual(gemini25Call.body.generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Regression: Ollama timeout and external cancel abort hung res.json() body reads', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalSetTimeout = globalThis.setTimeout;
+  try {
+    // 1. Timeout fires even when fetch() resolves headers immediately and res.json() never resolves
+    globalThis.setTimeout = (fn, ms, ...args) => originalSetTimeout(fn, ms === 45000 ? 15 : ms, ...args);
+    let aborted = false;
+    globalThis.fetch = async (_url, opts) => {
+      opts.signal?.addEventListener('abort', () => { aborted = true; }, { once: true });
+      return {
+        ok: true,
+        json: () => new Promise(() => {}),
+        text: async () => ''
+      };
+    };
+    await assert.rejects(
+      () => interpretWishWithDirector('I want a duck', 'ollama_weak', {
+        endpoint: 'http://127.0.0.1:11434',
+        ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
+      }),
+      /Ollama Stage 1 .* timed out after 45s/
+    );
+    assert.equal(aborted, true);
+
+    // 2. External AbortController cancels a hung res.json() body read immediately
+    globalThis.setTimeout = originalSetTimeout;
+    const controller = new AbortController();
+    let cancelAborted = false;
+    globalThis.fetch = async (_url, opts) => {
+      opts.signal?.addEventListener('abort', () => { cancelAborted = true; }, { once: true });
+      originalSetTimeout(() => controller.abort(), 15);
+      return {
+        ok: true,
+        json: () => new Promise(() => {}),
+        text: async () => ''
+      };
+    };
+    await assert.rejects(
+      () => interpretWishWithDirector('I want a duck', 'ollama_weak', {
+        endpoint: 'http://127.0.0.1:11434',
+        ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+        signal: controller.signal
+      }),
+      (err) => err?.name === 'AbortError'
+    );
+    assert.equal(cancelAborted, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.setTimeout = originalSetTimeout;
   }
 });

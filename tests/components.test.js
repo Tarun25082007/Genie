@@ -57,7 +57,7 @@ test('WishInputBar renders wish counter, input, and execution banner without pre
       maxWishes: 3
     })
   );
-  assert.match(executingHtml, /Executing Wish Choreography/);
+  assert.match(executingHtml, /Granting your wish/);
 });
 
 test('SettingsModal renders providers, accessible dialog role, and zero blocking window.confirm calls', async () => {
@@ -252,4 +252,21 @@ test('SettingsModal renders isolated Groq and Gemini keys when switching provide
   );
   assert.match(groqHtml, /gsk_only_groq/);
   assert.doesNotMatch(groqHtml, /AIza_only_gemini/);
+});
+
+test('App resets run to Wish 1 when dismissing or closing the 3rd wish certificate', async () => {
+  const appSrc = await fs.readFile(path.resolve('src/App.jsx'), 'utf8');
+
+  assert.match(
+    appSrc,
+    /const handleDismissCertificate = \(\) => \{\s*if \(wishNumber >= maxWishes\) \{\s*handleCertificateContinue\(\);\s*return;\s*\}/
+  );
+  assert.match(
+    appSrc,
+    /onClick=\{handleDismissCertificate\}\s*aria-label="Dismiss outcome pill"/
+  );
+  assert.match(
+    appSrc,
+    /onClick=\{handleDismissCertificate\}\s*aria-label="Close certificate"/
+  );
 });

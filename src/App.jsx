@@ -309,7 +309,7 @@ export default function App() {
 
     setIsExecuting(true);
     setIsWaitingForLlm(true);
-    setExecutionStageLabel('Summoning Genie...');
+    setExecutionStageLabel('Weaving your wish...');
     setActiveCertificate(null);
     setIsCertificateMinimized(false);
     vfxSystem.spawnEmote(480, 400, 'QUESTION');
@@ -341,7 +341,7 @@ export default function App() {
       speaker: customization?.player?.name || 'Player',
       text: `"${wishText}"`,
       loopholeScore: 90,
-      loopholeExplanation: `[${providerLabel}] Directing synthesized choreography & custom pixel sprite...`,
+      loopholeExplanation: 'The lamp hums as your words take shape...',
       voicePitch: 1.0,
       survived: true
     });
@@ -412,7 +412,7 @@ export default function App() {
           voiceBaseFreq: activeVoiceBaseFreq,
           survived: scenario.survived
         });
-        vfxSystem.spawnFloatingText(480, 360, '🧠 LLM GENERATED!', '#a855f7', 16);
+        vfxSystem.spawnFloatingText(480, 360, '✨ WISH SEALED!', '#a855f7', 16);
       } else {
         setIsExecuting(false);
       }
@@ -576,6 +576,16 @@ export default function App() {
       survived: true
     });
     setResetTrigger((prev) => prev + 1);
+  };
+
+  const handleDismissCertificate = () => {
+    if (wishNumber >= maxWishes) {
+      handleCertificateContinue();
+      return;
+    }
+    audioSynth.playButton();
+    setActiveCertificate(null);
+    setIsCertificateMinimized(false);
   };
 
   const renderSourceBadge = (cert) => {
@@ -757,7 +767,7 @@ export default function App() {
           onMakeWish={handleMakeWish}
           onResetSandbox={handleResetSandbox}
           isExecuting={isExecuting}
-          executionLabel={isWaitingForLlm ? `${executionStageLabel || 'Summoning Genie...'} (${executionElapsedSec}s)` : ''}
+          executionLabel={isWaitingForLlm ? `${executionStageLabel || 'Weaving your wish...'} (${executionElapsedSec}s)` : ''}
           onCancelWish={isWaitingForLlm ? handleCancelWish : undefined}
           theme={theme}
           wishNumber={wishNumber}
@@ -809,13 +819,9 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    audioSynth.playButton();
-                    setActiveCertificate(null);
-                    setIsCertificateMinimized(false);
-                  }}
+                  onClick={handleDismissCertificate}
                   aria-label="Dismiss outcome pill"
-                  title="Dismiss"
+                  title={wishNumber >= maxWishes ? 'Dismiss & Reset to Wish 1' : 'Dismiss'}
                   className="p-1 rounded-lg bg-black/40 hover:bg-black/60 border border-slate-700 text-slate-400 hover:text-white shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -854,11 +860,9 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveCertificate(null);
-                      setIsCertificateMinimized(false);
-                    }}
+                    onClick={handleDismissCertificate}
                     aria-label="Close certificate"
+                    title={wishNumber >= maxWishes ? 'Close & Reset to Wish 1' : 'Close'}
                     className="p-1 rounded-lg bg-black/40 hover:bg-black/60 border border-slate-700 text-slate-400 hover:text-white"
                   >
                     <X className="w-4 h-4" />

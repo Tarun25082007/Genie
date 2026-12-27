@@ -76,7 +76,7 @@ export default function WishInputBar({
             <div className="flex items-center justify-center gap-2 min-w-0 flex-1 animate-pulse">
               <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
               <span className="tracking-wider uppercase font-bold truncate">
-                {executionLabel || 'Executing Wish Choreography...'}
+                {executionLabel || 'Granting your wish...'}
               </span>
             </div>
             {onCancelWish && (
