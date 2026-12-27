@@ -1,7 +1,7 @@
 // Settings Modal: Provider Selector (Ollama Strong, Ollama Weak, Groq, Gemini) + Connection Tester + Audio Synth
 import React, { useState } from 'react';
 import { audioSynth } from '../engine/audioSynth';
-import { testProviderConnection } from '../services/llmDirector';
+import { testProviderConnection, DEFAULT_OLLAMA_MODEL } from '../services/llmDirector';
 import { safeGetItem, safeSetItem } from '../utils/safeStorage';
 import { Settings, Volume2, Cpu, Key, CheckCircle2, AlertCircle, Loader2, X, Terminal, ExternalLink, Zap, Gauge } from 'lucide-react';
 
@@ -87,9 +87,9 @@ export default function SettingsModal({
 
     let targetModel = creds.model;
     if (currentProvider === 'ollama_strong') {
-      targetModel = creds.ollamaStrongModel || 'qwen2.5:7b';
+      targetModel = creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL;
     } else if (currentProvider === 'ollama_weak') {
-      targetModel = creds.ollamaWeakModel || 'llama3.2:3b';
+      targetModel = creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL;
     }
 
     const isOllama = currentProvider === 'ollama_strong' || currentProvider === 'ollama_weak' || currentProvider === 'ollama';
@@ -210,17 +210,17 @@ export default function SettingsModal({
                 <Cpu className="w-4 h-4" /> LLM DIRECTOR ROUTER
               </span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                ACTIVE: {provider === 'ollama_strong' ? 'OLLAMA STRONG' : provider === 'ollama_weak' ? 'OLLAMA WEAK' : provider === 'groq' ? 'GROQ CLOUD' : 'GEMINI 2.5'}
+                ACTIVE: {provider === 'ollama_strong' ? 'OLLAMA STRONG' : provider === 'ollama_weak' ? 'OLLAMA WEAK' : provider === 'groq' ? 'GROQ CLOUD' : 'GEMINI 3.8'}
               </span>
             </div>
 
             {/* Provider Radio Tabs (Ollama Strong & Weak, Groq, Gemini) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {[
-                { id: 'ollama_strong', label: 'Ollama Strong', badge: 'High-IQ' },
-                { id: 'ollama_weak', label: 'Ollama Weak', badge: 'Fast / Light' },
+                { id: 'ollama_strong', label: 'Ollama Strong', badge: 'Thinking ON' },
+                { id: 'ollama_weak', label: 'Ollama Weak', badge: 'Thinking OFF' },
                 { id: 'groq', label: 'Groq Cloud', badge: 'Llama-3.3' },
-                { id: 'gemini', label: 'Gemini 2.5', badge: 'Google' }
+                { id: 'gemini', label: 'Gemini 3.8', badge: 'Google' }
               ].map((p) => (
                 <button
                   key={p.id}
@@ -253,13 +253,13 @@ export default function SettingsModal({
                   {[
                     {
                       id: 'dual_local',
-                      label: `Dual-Local (${creds.ollamaStrongModel || 'qwen2.5:7b'} + ${creds.ollamaWeakModel || 'llama3.2:3b'})`,
-                      sub: '0 API cost • 100% local sequential'
+                      label: `Dual-Local (${creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL} + ${creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL})`,
+                      sub: '0 API cost • 100% local (Stage 2 non-thinking)'
                     },
                     {
                       id: 'hybrid_groq',
-                      label: `Hybrid (${creds.ollamaStrongModel || 'qwen2.5:7b'} Local + Groq Instant Animator)`,
-                      sub: `llama-3.1-8b-instant online -> ${creds.ollamaWeakModel || 'llama3.2:3b'} offline`
+                      label: `Hybrid (${creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL} Local + Groq Instant Animator)`,
+                      sub: `llama-3.1-8b-instant online -> ${creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL} offline`
                     }
                   ].map((mode) => {
                     const active = (creds.ollamaStage2Mode || 'dual_local') === mode.id;
@@ -305,7 +305,7 @@ export default function SettingsModal({
                       <input
                         id="hybrid-groq-api-key"
                         type="password"
-                        placeholder="gsk_... (optional: falls back to local llama3.2:3b offline)"
+                        placeholder={`gsk_... (optional: falls back to local ${DEFAULT_OLLAMA_MODEL} offline)`}
                         value={creds.groqApiKey ?? safeGetItem('genie_groqApiKey') ?? ''}
                         onChange={(e) => handleCredentialChange('groqApiKey', e.target.value)}
                         className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
@@ -321,9 +321,9 @@ export default function SettingsModal({
               <div className="space-y-2.5 pt-1 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
                 <div className="flex items-center justify-between">
                   <span className="text-amber-300 font-bold text-[11px] flex items-center gap-1.5">
-                    <Terminal className="w-3.5 h-3.5 text-amber-400" /> LOCAL OLLAMA (STRONG / REASONING)
+                    <Terminal className="w-3.5 h-3.5 text-amber-400" /> LOCAL OLLAMA (STRONG / THINKING ON)
                   </span>
-                  <span className="text-[10px] text-slate-400 font-mono">Installed: qwen2.5:7b</span>
+                  <span className="text-[10px] text-slate-400 font-mono">think: true</span>
                 </div>
                 <div>
                   <label className="text-slate-300 block mb-1">Ollama Endpoint URL:</label>
@@ -337,39 +337,39 @@ export default function SettingsModal({
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-slate-300">Strong Model Name:</label>
+                    <label className="text-slate-300">Strong Model Name (Thinking Enabled):</label>
                     <span className="text-[10px] text-amber-400 font-mono">Deep Loophole Reasoning</span>
                   </div>
                   <input
                     type="text"
-                    placeholder="qwen2.5:7b"
-                    value={creds.ollamaStrongModel || 'qwen2.5:7b'}
+                    placeholder={DEFAULT_OLLAMA_MODEL}
+                    value={creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL}
                     onChange={(e) => handleCredentialChange('ollamaStrongModel', e.target.value)}
                     className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
                   />
                 </div>
                 {/* Quick Model Selector Pills */}
                 <div>
-                  <span className="text-[10px] text-slate-400 block mb-1">Quick Select Models:</span>
+                  <span className="text-[10px] text-slate-400 block mb-1">Quick Select Model:</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {['qwen2.5:7b', 'llama3.3', 'llama3.1:8b', 'deepseek-r1:14b'].map((m) => (
+                    {[DEFAULT_OLLAMA_MODEL].map((m) => (
                       <button
                         key={m}
                         type="button"
                         onClick={() => handleCredentialChange('ollamaStrongModel', m)}
                         className={`px-2 py-0.5 rounded text-[10px] font-mono border transition-all ${
-                          (creds.ollamaStrongModel || 'qwen2.5:7b') === m
+                          (creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL) === m
                             ? 'bg-amber-400/25 border-amber-400 text-amber-300 font-bold'
                             : 'bg-black/50 border-slate-800 text-slate-400 hover:text-slate-200'
                         }`}
                       >
-                        {m} {m === 'qwen2.5:7b' ? '★' : ''}
+                        {m} ★
                       </button>
                     ))}
                   </div>
                 </div>
                 <div className="p-2 rounded bg-amber-950/20 border border-amber-900/40 text-[10px] text-amber-300/80 font-mono">
-                  &gt; Terminal command: <span className="text-amber-300 font-bold">ollama run {creds.ollamaStrongModel || 'qwen2.5:7b'}</span>
+                  &gt; Terminal command: <span className="text-amber-300 font-bold">ollama run {creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL}</span>
                 </div>
               </div>
             )}
@@ -378,9 +378,9 @@ export default function SettingsModal({
               <div className="space-y-2.5 pt-1 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
                 <div className="flex items-center justify-between">
                   <span className="text-emerald-300 font-bold text-[11px] flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-emerald-400" /> LOCAL OLLAMA (FAST & LIGHTWEIGHT)
+                    <Zap className="w-3.5 h-3.5 text-emerald-400" /> LOCAL OLLAMA (WEAK / THINKING OFF)
                   </span>
-                  <span className="text-[10px] text-slate-400 font-mono">Installed: llama3.2:3b</span>
+                  <span className="text-[10px] text-slate-400 font-mono">think: false</span>
                 </div>
                 <div>
                   <label className="text-slate-300 block mb-1">Ollama Endpoint URL:</label>
@@ -394,39 +394,39 @@ export default function SettingsModal({
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-slate-300">Fast / Lightweight Model Name:</label>
+                    <label className="text-slate-300">Fast Model Name (Non-Thinking):</label>
                     <span className="text-[10px] text-emerald-400 font-mono">Instant Latency</span>
                   </div>
                   <input
                     type="text"
-                    placeholder="llama3.2:3b"
-                    value={creds.ollamaWeakModel || 'llama3.2:3b'}
+                    placeholder={DEFAULT_OLLAMA_MODEL}
+                    value={creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL}
                     onChange={(e) => handleCredentialChange('ollamaWeakModel', e.target.value)}
                     className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
                   />
                 </div>
                 {/* Quick Model Selector Pills */}
                 <div>
-                  <span className="text-[10px] text-slate-400 block mb-1">Quick Select Models:</span>
+                  <span className="text-[10px] text-slate-400 block mb-1">Quick Select Model:</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {['llama3.2:3b', 'llama3.2', 'qwen2.5:3b', 'phi3:mini'].map((m) => (
+                    {[DEFAULT_OLLAMA_MODEL].map((m) => (
                       <button
                         key={m}
                         type="button"
                         onClick={() => handleCredentialChange('ollamaWeakModel', m)}
                         className={`px-2 py-0.5 rounded text-[10px] font-mono border transition-all ${
-                          (creds.ollamaWeakModel || 'llama3.2:3b') === m
+                          (creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL) === m
                             ? 'bg-emerald-400/25 border-emerald-400 text-emerald-300 font-bold'
                             : 'bg-black/50 border-slate-800 text-slate-400 hover:text-slate-200'
                         }`}
                       >
-                        {m} {m === 'llama3.2:3b' ? '★' : ''}
+                        {m} ★
                       </button>
                     ))}
                   </div>
                 </div>
                 <div className="p-2 rounded bg-emerald-950/20 border border-emerald-900/40 text-[10px] text-emerald-300/80 font-mono">
-                  &gt; Terminal command: <span className="text-emerald-300 font-bold">ollama run {creds.ollamaWeakModel || 'llama3.2:3b'}</span>
+                  &gt; Terminal command: <span className="text-emerald-300 font-bold">ollama run {creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL}</span>
                 </div>
               </div>
             )}

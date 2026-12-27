@@ -221,7 +221,7 @@ test('interpretWishWithDirector configures cloud token limits (2048), chains oll
   const capturedCalls = [];
 
   try {
-    // 1. ollama_weak chains Stage 1 (llama3.2:3b) -> Stage 2 (llama3.2:3b) cleanly on every call
+    // 1. ollama_weak chains Stage 1 (Gemma 4B think=false) -> Stage 2 (Gemma 4B think=false) cleanly on every call
     globalThis.fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
       capturedCalls.push({ url, body });
@@ -264,20 +264,24 @@ test('interpretWishWithDirector configures cloud token limits (2048), chains oll
 
     const first = await interpretWishWithDirector('I want a sports car', 'ollama_weak', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'qwen2.5:7b',
-      ollamaWeakModel: 'llama3.2:3b'
+      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+      ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
     });
     const second = await interpretWishWithDirector('I want a sports car', 'ollama_weak', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'qwen2.5:7b',
-      ollamaWeakModel: 'llama3.2:3b'
+      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+      ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
     });
     assert.equal(capturedCalls.length, 4);
-    assert.equal(capturedCalls[0].body.model, 'llama3.2:3b');
-    assert.equal(first.stage1_model, 'llama3.2:3b');
+    assert.equal(capturedCalls[0].body.model, 'HammerAI/gemma-4-e4b-heretic:latest');
+    assert.equal(capturedCalls[0].body.think, false);
+    assert.equal(first.stage1_model, 'HammerAI/gemma-4-e4b-heretic:latest');
+    assert.equal(first.stage1_think, false);
     assert.equal(capturedCalls[0].body.options.num_predict, 450);
     assert.equal(capturedCalls[0].body.options.temperature, 0.85);
-    assert.equal(capturedCalls[1].body.model, 'llama3.2:3b');
+    assert.equal(capturedCalls[1].body.model, 'HammerAI/gemma-4-e4b-heretic:latest');
+    assert.equal(capturedCalls[1].body.think, false);
+    assert.equal(first.stage2_think, false);
     assert.equal(capturedCalls[1].body.options.num_predict, 1400);
     assert.equal(capturedCalls[1].body.options.temperature, 0.7);
     assert.notEqual(capturedCalls[0].body.options.seed, capturedCalls[2].body.options.seed);
@@ -345,8 +349,8 @@ test('interpretWishWithDirector configures cloud token limits (2048), chains oll
     await assert.rejects(
       () => interpretWishWithDirector('I want a telescope', 'ollama_weak', {
         endpoint: 'http://127.0.0.1:11434',
-        ollamaStrongModel: 'qwen2.5:7b',
-        ollamaWeakModel: 'llama3.2:3b'
+        ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+        ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
       }),
       /Ollama Stage 1/i
     );
@@ -435,7 +439,7 @@ test('Stage 1 & Stage 2 prompt builders enforce 2-stage literal twist & compiler
   assert.match(s2Prompt, /TWIST SEED: 42/);
 });
 
-test('Dual-stage ollama_strong runs Strong Stage 1 -> Weak Stage 2 cleanly without cache', async () => {
+test('Dual-stage ollama_strong runs Strong Stage 1 (think=true) -> Weak Stage 2 (think=false) cleanly without cache', async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   const rowA = '....AAAAAAAA....';
@@ -445,7 +449,7 @@ test('Dual-stage ollama_strong runs Strong Stage 1 -> Weak Stage 2 cleanly witho
     globalThis.fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
       calls.push({ url, body });
-      if (body.model === 'qwen2.5:7b') {
+      if (body.think === true) {
         return {
           ok: true,
           json: async () => ({
@@ -492,22 +496,24 @@ test('Dual-stage ollama_strong runs Strong Stage 1 -> Weak Stage 2 cleanly witho
 
     const run1 = await interpretWishWithDirector('I want a peacock', 'ollama_strong', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'qwen2.5:7b',
-      ollamaWeakModel: 'llama3.2:3b'
+      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+      ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
     });
     const run2 = await interpretWishWithDirector('I want a peacock', 'ollama_strong', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'qwen2.5:7b',
-      ollamaWeakModel: 'llama3.2:3b'
+      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+      ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
     });
 
     assert.equal(calls.length, 4);
-    // Stage 1 assertions
-    assert.equal(calls[0].body.model, 'qwen2.5:7b');
-    assert.equal(calls[0].body.options.num_predict, 450);
+    // Stage 1 assertions (thinking ON)
+    assert.equal(calls[0].body.model, 'HammerAI/gemma-4-e4b-heretic:latest');
+    assert.equal(calls[0].body.think, true);
+    assert.equal(calls[0].body.options.num_predict, 2048);
     assert.equal(calls[0].body.options.temperature, 0.85);
-    // Stage 2 assertions
-    assert.equal(calls[1].body.model, 'llama3.2:3b');
+    // Stage 2 assertions (thinking OFF)
+    assert.equal(calls[1].body.model, 'HammerAI/gemma-4-e4b-heretic:latest');
+    assert.equal(calls[1].body.think, false);
     assert.equal(calls[1].body.options.num_predict, 1400);
     assert.equal(calls[1].body.options.temperature, 0.7);
     assert.match(calls[1].body.prompt, /Cyan-and-gold clockwork peacock/);
@@ -516,8 +522,10 @@ test('Dual-stage ollama_strong runs Strong Stage 1 -> Weak Stage 2 cleanly witho
 
     assert.equal(run1.generation_source, 'local_llm');
     assert.equal(run1.pipeline, 'dual_stage');
-    assert.equal(run1.stage1_model, 'qwen2.5:7b');
-    assert.equal(run1.stage2_model, 'llama3.2:3b');
+    assert.equal(run1.stage1_model, 'HammerAI/gemma-4-e4b-heretic:latest');
+    assert.equal(run1.stage2_model, 'HammerAI/gemma-4-e4b-heretic:latest');
+    assert.equal(run1.stage1_think, true);
+    assert.equal(run1.stage2_think, false);
     assert.equal(run1.survived, true);
     assert.equal(run1.loophole_score, 74);
     assert.equal(run1.genie_taunt, 'Granted: one shrieking wind-up peacock!');
@@ -533,16 +541,16 @@ test('Dual-stage ollama_strong runs Strong Stage 1 -> Weak Stage 2 cleanly witho
   }
 });
 
-test('Dual-stage ollama retries Stage 2 on strongModel (A2), and fails loudly without procedural fallbacks when both Stage 2 models or Stage 1 fail', async () => {
+test('Dual-stage ollama retries Stage 2 with thinking ON (A2), and fails loudly without procedural fallbacks when both Stage 2 attempts or Stage 1 fail', async () => {
   const originalFetch = globalThis.fetch;
 
   try {
-    // 1. Weak Stage 2 HTTP 500 retries on qwen2.5:7b successfully when brainModel compiles choreography
+    // 1. Non-thinking Stage 2 HTTP 500 retries with think=true successfully when brainModel compiles choreography
     let qwenRetryCalls = 0;
     globalThis.fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
-      if (body.model === 'llama3.2:3b') {
-        return { ok: false, status: 500, text: async () => 'Weak model busy' };
+      if (body.think === false) {
+        return { ok: false, status: 500, text: async () => 'Non-thinking pass busy' };
       }
       qwenRetryCalls++;
       if (qwenRetryCalls === 1) {
@@ -583,18 +591,19 @@ test('Dual-stage ollama retries Stage 2 on strongModel (A2), and fails loudly wi
 
     const recovered = await interpretWishWithDirector('I want a bell', 'ollama_strong', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'qwen2.5:7b',
-      ollamaWeakModel: 'llama3.2:3b'
+      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+      ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
     });
     assert.equal(qwenRetryCalls, 2);
-    assert.equal(recovered.stage2_model, 'qwen2.5:7b');
+    assert.equal(recovered.stage2_model, 'HammerAI/gemma-4-e4b-heretic:latest');
+    assert.equal(recovered.stage2_think, true);
     assert.equal(recovered.custom_prop.name, 'IRON_BELL');
 
-    // 2. Weak Stage 2 omits custom_prop on SPAWN_OBJECT -> triggers A2 retry on qwen2.5:7b and recovers
+    // 2. Weak Stage 2 omits custom_prop on SPAWN_OBJECT -> triggers retry with think=true and recovers
     qwenRetryCalls = 0;
     globalThis.fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
-      if (body.model === 'llama3.2:3b') {
+      if (body.think === false) {
         return {
           ok: true,
           json: async () => ({
@@ -638,19 +647,20 @@ test('Dual-stage ollama retries Stage 2 on strongModel (A2), and fails loudly wi
 
     const recoveredCustom = await interpretWishWithDirector('I want a mimic', 'ollama_strong', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'qwen2.5:7b',
-      ollamaWeakModel: 'llama3.2:3b'
+      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+      ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
     });
     assert.equal(qwenRetryCalls, 2);
-    assert.equal(recoveredCustom.stage2_model, 'qwen2.5:7b');
+    assert.equal(recoveredCustom.stage2_model, 'HammerAI/gemma-4-e4b-heretic:latest');
+    assert.equal(recoveredCustom.stage2_think, true);
     assert.equal(recoveredCustom.custom_prop.name, 'COMPILED_SPRITE');
 
-    // 3. Stage 2 HTTP 500 on both weak and brain retry -> throws loudly (3 calls attempted: Stage1, Stage2 weak, Stage2 strong)
+    // 3. Stage 2 HTTP 500 on both non-thinking and thinking retry -> throws loudly (3 calls attempted)
     let stageCalls = 0;
     globalThis.fetch = async (url, opts) => {
       stageCalls++;
       const body = JSON.parse(opts.body);
-      if (body.model === 'qwen2.5:7b' && !body.system.includes('Animation Compiler') && !body.system.includes('Stage 2')) {
+      if (body.think === true && !body.system.includes('Animation Compiler') && !body.system.includes('Stage 2')) {
         return {
           ok: true,
           json: async () => ({
@@ -678,8 +688,8 @@ test('Dual-stage ollama retries Stage 2 on strongModel (A2), and fails loudly wi
     await assert.rejects(
       () => interpretWishWithDirector('I want a dragon', 'ollama_strong', {
         endpoint: 'http://127.0.0.1:11434',
-        ollamaStrongModel: 'qwen2.5:7b',
-        ollamaWeakModel: 'llama3.2:3b'
+        ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+        ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
       }),
       /Ollama Stage 2/i
     );
@@ -688,7 +698,7 @@ test('Dual-stage ollama retries Stage 2 on strongModel (A2), and fails loudly wi
     // 4. Stage 2 malformed/empty timeline on both models -> throws loudly without procedural fallback
     globalThis.fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
-      if (body.model === 'qwen2.5:7b' && !body.system.includes('Stage 2')) {
+      if (body.think === true && !body.system.includes('Stage 2')) {
         return {
           ok: true,
           json: async () => ({
@@ -712,8 +722,8 @@ test('Dual-stage ollama retries Stage 2 on strongModel (A2), and fails loudly wi
     await assert.rejects(
       () => interpretWishWithDirector('I want immortality', 'ollama_strong', {
         endpoint: 'http://127.0.0.1:11434',
-        ollamaStrongModel: 'qwen2.5:7b',
-        ollamaWeakModel: 'llama3.2:3b'
+        ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+        ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
       }),
       /Ollama Stage 2/i
     );
@@ -732,8 +742,8 @@ test('Dual-stage ollama retries Stage 2 on strongModel (A2), and fails loudly wi
     await assert.rejects(
       () => interpretWishWithDirector('I want a telescope', 'ollama_strong', {
         endpoint: 'http://127.0.0.1:11434',
-        ollamaStrongModel: 'qwen2.5:7b',
-        ollamaWeakModel: 'llama3.2:3b'
+        ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+        ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
       }),
       /Ollama Stage 1/i
     );
@@ -789,7 +799,7 @@ test('sanitizeDirectorSchema auto-generates 16x16 matrix_frame2 when omitted unl
   assert.equal(staticProp.custom_prop.matrix_frame2, undefined);
 });
 
-test('Hybrid mode runs Stage 1 locally (qwen2.5:7b) + Stage 2 on Groq llama-3.1-8b-instant and falls back to local llama3.2:3b when offline or errored', async () => {
+test('Hybrid mode runs Stage 1 locally (Gemma 4B think=true) + Stage 2 on Groq llama-3.1-8b-instant and falls back to local Gemma 4B (think=false) when offline or errored', async () => {
   const originalFetch = globalThis.fetch;
   const origNavDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const calls = [];
@@ -843,22 +853,23 @@ test('Hybrid mode runs Stage 1 locally (qwen2.5:7b) + Stage 2 on Groq llama-3.1-
 
     const onlineHybrid = await interpretWishWithDirector('I want a lamp', 'ollama_strong', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'qwen2.5:7b',
-      ollamaWeakModel: 'llama3.2:3b',
+      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+      ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest',
       ollamaStage2Mode: 'hybrid_groq',
       groqApiKey: 'gsk_test_hybrid'
     });
     assert.equal(calls.length, 2);
     assert.ok(calls[0].url.includes('/api/generate'));
-    assert.equal(calls[0].body.model, 'qwen2.5:7b');
+    assert.equal(calls[0].body.model, 'HammerAI/gemma-4-e4b-heretic:latest');
+    assert.equal(calls[0].body.think, true);
     assert.ok(calls[1].url.includes('api.groq.com/openai/v1/chat/completions'));
     assert.equal(calls[1].body.model, 'llama-3.1-8b-instant');
     assert.equal(onlineHybrid.pipeline, 'hybrid_groq');
-    assert.equal(onlineHybrid.stage1_model, 'qwen2.5:7b');
+    assert.equal(onlineHybrid.stage1_model, 'HammerAI/gemma-4-e4b-heretic:latest');
     assert.equal(onlineHybrid.stage2_model, 'groq:llama-3.1-8b-instant');
     assert.equal(onlineHybrid.custom_prop.name, 'GROQ_COMPILED_LAMP');
 
-    // 2. Groq Stage 2 HTTP 500 -> automatic fallback to local llama3.2:3b
+    // 2. Groq Stage 2 HTTP 500 -> automatic fallback to local Gemma (think=false)
     calls.length = 0;
     globalThis.fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
@@ -866,7 +877,7 @@ test('Hybrid mode runs Stage 1 locally (qwen2.5:7b) + Stage 2 on Groq llama-3.1-
       if (url.includes('api.groq.com')) {
         return { ok: false, status: 500, text: async () => 'Groq offline' };
       }
-      if (body.model === 'llama3.2:3b') {
+      if (body.think === false) {
         return {
           ok: true,
           json: async () => ({
@@ -901,17 +912,18 @@ test('Hybrid mode runs Stage 1 locally (qwen2.5:7b) + Stage 2 on Groq llama-3.1-
 
     const groqErrFallback = await interpretWishWithDirector('I want a lamp', 'ollama_strong', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'qwen2.5:7b',
-      ollamaWeakModel: 'llama3.2:3b',
+      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+      ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest',
       ollamaStage2Mode: 'hybrid_groq',
       groqApiKey: 'gsk_test_hybrid'
     });
     assert.equal(calls.length, 3);
     assert.equal(groqErrFallback.pipeline, 'dual_stage');
-    assert.equal(groqErrFallback.stage2_model, 'llama3.2:3b');
+    assert.equal(groqErrFallback.stage2_model, 'HammerAI/gemma-4-e4b-heretic:latest');
+    assert.equal(groqErrFallback.stage2_think, false);
     assert.equal(groqErrFallback.custom_prop.name, 'LOCAL_FALLBACK_LAMP');
 
-    // 3. Offline (navigator.onLine === false) -> skips Groq completely & uses local llama3.2:3b
+    // 3. Offline (navigator.onLine === false) -> skips Groq completely & uses local Gemma (think=false)
     if (!origNavDescriptor || origNavDescriptor.configurable) {
       Object.defineProperty(globalThis, 'navigator', {
         value: { onLine: false },
@@ -921,15 +933,16 @@ test('Hybrid mode runs Stage 1 locally (qwen2.5:7b) + Stage 2 on Groq llama-3.1-
       calls.length = 0;
       const offlineHybrid = await interpretWishWithDirector('I want a lamp', 'ollama_strong', {
         endpoint: 'http://127.0.0.1:11434',
-        ollamaStrongModel: 'qwen2.5:7b',
-        ollamaWeakModel: 'llama3.2:3b',
+        ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+        ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest',
         ollamaStage2Mode: 'hybrid_groq',
         groqApiKey: 'gsk_test_hybrid'
       });
       assert.equal(calls.length, 2);
       assert.equal(calls.some((c) => c.url.includes('api.groq.com')), false);
       assert.equal(offlineHybrid.pipeline, 'dual_stage');
-      assert.equal(offlineHybrid.stage2_model, 'llama3.2:3b');
+      assert.equal(offlineHybrid.stage2_model, 'HammerAI/gemma-4-e4b-heretic:latest');
+      assert.equal(offlineHybrid.stage2_think, false);
     }
   } finally {
     globalThis.fetch = originalFetch;
@@ -970,7 +983,7 @@ test('interpretWishWithDirector aborts cleanly on caller signal, URL-encodes Gem
     globalThis.fetch = async (_url, opts) => {
       fetchCount++;
       const body = JSON.parse(opts.body);
-      if (body.model === 'qwen2.5:7b') {
+      if (body.think === true) {
         return {
           ok: true,
           json: async () => ({

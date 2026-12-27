@@ -18,9 +18,9 @@ A dark-comedy, hyper-literal 2D physics sandbox game built with **React 18**, **
   - **Vague / Exploitable Wishes (`survived: false`):** Literally fulfills the exact wording via a monkey's-paw twist or triggers karmic 2D physics mayhem.
   - **Harmless Trolls & Airtight Clauses (`survived: true`):** Non-lethal monkey's-paw twists keep the vessel alive and advance toward multi-wish victory (`Wish N+1 / Max`).
 - **Dual-Stage Ollama & Hybrid Cloud Pipeline:**
-  - **Ollama Strong (`ollama_strong`):** Stage 1 (`qwen2.5:7b`) crafts the literal twist & visual spec; Stage 2 (`llama3.2:3b` locally, or `llama-3.1-8b-instant` in Hybrid Groq mode) compiles the choreography timeline and 16x16 pixel-art prop.
-  - **Ollama Weak (`ollama_weak`):** Runs both Stage 1 and Stage 2 on `llama3.2:3b` (or Hybrid Groq for Stage 2) for machines with smaller local models.
-  - **Cloud Providers:** **Groq Cloud (`llama-3.3-70b-versatile`)** and **Google Gemini (`gemini-2.5-flash`)** via optional `.env` or Settings UI.
+  - **Ollama Strong (`ollama_strong`):** Stage 1 (`HammerAI/gemma-4-e4b-heretic:latest`, `think: true`) crafts the literal twist & visual spec; Stage 2 (`HammerAI/gemma-4-e4b-heretic:latest`, `think: false` locally, or `llama-3.1-8b-instant` in Hybrid Groq mode) compiles the choreography timeline and 16x16 pixel-art prop.
+  - **Ollama Weak (`ollama_weak`):** Runs both Stage 1 and Stage 2 on `HammerAI/gemma-4-e4b-heretic:latest` with `think: false` (or Hybrid Groq for Stage 2) for faster non-thinking local responses.
+  - **Cloud Providers:** **Groq Cloud (`llama-3.3-70b-versatile`)** and **Google Gemini (`gemini-3.8-flash`)** via optional `.env` or Settings UI.
 - **12 Atomic Choreography Verbs & Compositional Sub-Systems:**
   - `SPAWN_OBJECT`, `DESTROY_JOINT`, `APPLY_FORCE`, `MUTATE_PART`, `EMIT_PARTICLES`, `ATTACH_CONSTRAINT`, `WORLD_MODIFIER` (`GRAVITY`, `BLACK_HOLE`, `DELETE_FLOOR`, `CEILING_SPIKES`), `CAMERA_FX` (`SCREEN_SHAKE`, `RED_FLASH`, `RED_GORE_FLASH`, `SLOW_MOTION`, `ZOOM_ON_PLAYER`, `CRT_GLITCH`), `PROP_BEHAVIOR` (`CHARGE_PLAYER`, `HOMING_SWARM`, `ORBIT_PLAYER`, `SHOOT_PROJECTILES`, `GROW_CONTINUOUSLY`, `BOUNCE_CHAOS`), `TWEEN_PROP`, `RAGDOLL_STATE` (`BURN`, `FREEZE`, `STRETCH`, `SQUASH`, `PETRIFY_STONE`, `LEVITATE`, `MANIC_PANIC`), and `ARENA_HAZARD` (`FLOOD_LAVA`, `FLOOD_ACID`, `FLOOD_WATER`, `FLOOD_GOLD`, `ACID_RAIN`, `METEOR_SHOWER`, `LASER_SWEEP`, `ENCAGE_PLAYER`).
 - **Chamber Gravity Presets & 6 Built-In Thematic Realms + Custom Realm Creator:**
@@ -59,8 +59,7 @@ cp .env.example .env
 ```
 If using local models with [Ollama](https://ollama.com/):
 ```bash
-ollama pull qwen2.5:7b
-ollama pull llama3.2:3b
+ollama pull HammerAI/gemma-4-e4b-heretic:latest
 ollama serve
 ```
 
@@ -94,7 +93,7 @@ tests/           Node test suites covering sprites, LLM director, choreography, 
 
 - API keys in `.env` are gitignored (`.gitignore`) and never exposed outside your browser session.
 - Runtime settings and provider-scoped keys are persisted locally in browser `localStorage`:
-  - **Providers & Models:** `genie_provider`, `genie_geminiApiKey`, `genie_groqApiKey`, `genie_endpoint`, `genie_ollamaStrongModel`, `genie_ollamaWeakModel`, `genie_ollamaStage2Mode`, `genie_model_migrated_v1`
+  - **Providers & Models:** `genie_provider`, `genie_geminiApiKey`, `genie_groqApiKey`, `genie_endpoint`, `genie_ollamaStrongModel`, `genie_ollamaWeakModel`, `genie_ollamaStage2Mode`, `genie_model_migrated_v2`
   - **Chamber & Customization:** `genie_gravity`, `genie_theme_id`, `genie_custom_themes`, `genie_customization_v1`
   - **Audio & HUD:** `genie_masterVolume`, `genie_sfxVolume`, `genie_ambientVolume`, `genie_isMuted`, `genie_dialogue_pos`
 

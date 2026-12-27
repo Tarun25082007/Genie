@@ -1,6 +1,9 @@
 // Multi-Provider LLM Director Router + Strict Schema Sanitizer & System Prompt Template
 import { normalizeSpriteDeformation, buildSecondAnimationFrame } from '../engine/proceduralProps.js';
 
+export const DEFAULT_OLLAMA_MODEL = 'HammerAI/gemma-4-e4b-heretic:latest';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+
 const VALID_CHOREOGRAPHY_VERBS = new Set([
   'SPAWN_OBJECT',
   'DESTROY_JOINT',
@@ -383,16 +386,19 @@ export async function interpretWishWithDirector(
 
   if (isOllama) {
     const endpoint = credentials.endpoint || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_ENDPOINT) || 'http://localhost:11434';
-    const strongModel = credentials.ollamaStrongModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_STRONG_MODEL) || 'qwen2.5:7b';
-    const weakModel = credentials.ollamaWeakModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_WEAK_MODEL) || 'llama3.2:3b';
-    const stage1Model = provider === 'ollama_weak' ? weakModel : strongModel;
+    const strongModel = credentials.ollamaStrongModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_STRONG_MODEL) || DEFAULT_OLLAMA_MODEL;
+    const weakModel = credentials.ollamaWeakModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_WEAK_MODEL) || DEFAULT_OLLAMA_MODEL;
+    const isWeakProvider = provider === 'ollama_weak';
+    const stage1Model = isWeakProvider ? weakModel : strongModel;
+    const stage1Think = !isWeakProvider;
 
     let stage1 = null;
     try {
       const stage1Prompt = populateStage1Prompt(themeContext, wishNumber, maxWishes);
       const stage1Raw = await queryOllama(cleanWish, endpoint, stage1Model, stage1Prompt, twistSeed, {
-        numPredict: 450,
+        numPredict: stage1Think ? 2048 : 450,
         temperature: 0.85,
+        think: stage1Think,
         signal
       });
       stage1 = sanitizeStage1Output(stage1Raw, cleanWish);
@@ -431,6 +437,7 @@ export async function interpretWishWithDirector(
     };
 
     let stage2UsedModel = weakModel;
+    let stage2UsedThink = false;
     let usedHybridGroq = false;
     let sanitized = null;
 
@@ -464,19 +471,22 @@ export async function interpretWishWithDirector(
             numPredict: 1400,
             temperature: 0.7,
             prompt: stage2Prompt,
+            think: false,
             signal
           });
           const weakParsed = parseJsonResponse(stage2Raw);
           sanitized = compileAndValidateStage2(weakParsed);
         } catch (weakStageErr) {
           if (isAbortError(weakStageErr)) throw weakStageErr;
-          if (provider !== 'ollama_weak' && strongModel && strongModel !== weakModel) {
-            console.warn(`Dual-stage Ollama Stage 2 (${weakModel}) failed (${weakStageErr?.message}); retrying Stage 2 on ${strongModel}`);
+          if (!isWeakProvider && strongModel) {
+            console.warn(`Dual-stage Ollama Stage 2 (${weakModel}, think=false) failed (${weakStageErr?.message}); retrying Stage 2 on ${strongModel} (think=true)`);
             stage2UsedModel = strongModel;
+            stage2UsedThink = true;
             const retryRaw = await queryOllama(cleanWish, endpoint, strongModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 2, {
-              numPredict: 1400,
+              numPredict: 2048,
               temperature: 0.7,
               prompt: stage2Prompt,
+              think: true,
               signal
             });
             const retryParsed = parseJsonResponse(retryRaw);
@@ -492,7 +502,9 @@ export async function interpretWishWithDirector(
         generation_source: 'local_llm',
         pipeline: usedHybridGroq ? 'hybrid_groq' : 'dual_stage',
         stage1_model: stage1Model,
-        stage2_model: stage2UsedModel
+        stage2_model: stage2UsedModel,
+        stage1_think: stage1Think,
+        ...(usedHybridGroq ? {} : { stage2_think: stage2UsedThink })
       };
     } catch (stage2Err) {
       if (isAbortError(stage2Err)) throw stage2Err;
@@ -510,7 +522,7 @@ export async function interpretWishWithDirector(
   if (provider === 'groq') {
     rawResponse = await queryGroq(cleanWish, resolvedApiKey, credentials.model || 'llama-3.3-70b-versatile', systemPrompt, twistSeed, signal);
   } else if (provider === 'gemini') {
-    rawResponse = await queryGemini(cleanWish, resolvedApiKey, credentials.model || 'gemini-2.5-flash', systemPrompt, twistSeed, signal);
+    rawResponse = await queryGemini(cleanWish, resolvedApiKey, credentials.model || DEFAULT_GEMINI_MODEL, systemPrompt, twistSeed, signal);
   }
 
   if (!parseJsonResponse(rawResponse)) {
@@ -605,9 +617,9 @@ async function queryGroqStage2(apiKey, stage2UserPrompt, model = 'llama-3.1-8b-i
 async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Date.now(), signal = null) {
   const candidateModels = [
     model,
+    DEFAULT_GEMINI_MODEL,
     'gemini-2.5-flash',
-    'gemini-2.5-flash-lite',
-    'gemini-2.0-flash'
+    'gemini-2.5-flash-lite'
   ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
   let lastError = null;
@@ -656,25 +668,29 @@ async function queryOllama(wishText, endpoint, model, systemPrompt, twistSeed = 
     temperature = 0.85,
     prompt = `PLAYER WISH: "${wishText}"\nTWIST SEED: ${twistSeed}`,
     timeoutMs = 60000,
+    think,
     signal = null
   } = ollamaConfig;
+
+  const payload = {
+    model,
+    system: systemPrompt,
+    prompt,
+    stream: false,
+    format: 'json',
+    ...(typeof think === 'boolean' ? { think } : {}),
+    options: {
+      num_predict: numPredict,
+      temperature,
+      seed: twistSeed
+    }
+  };
 
   const res = await fetchWithTimeout(`${endpoint.replace(/\/$/, '')}/api/generate`, {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      system: systemPrompt,
-      prompt,
-      stream: false,
-      format: 'json',
-      options: {
-        num_predict: numPredict,
-        temperature,
-        seed: twistSeed
-      }
-    })
+    body: JSON.stringify(payload)
   }, timeoutMs);
 
   if (!res.ok) throw new Error(`Ollama HTTP ${res.status}: ${await res.text()}`);
@@ -989,7 +1005,7 @@ export async function testProviderConnection(provider, apiKey, endpoint = '', ta
         6000
       );
       return res.ok
-        ? { success: true, message: 'Google Gemini API connection verified! (Gemini 2.5 ready)' }
+        ? { success: true, message: 'Google Gemini API connection verified! (Gemini 3.8 Flash ready)' }
         : { success: false, message: `Gemini error: ${res.statusText || res.status}` };
     } catch (err) {
       return { success: false, message: `Failed to connect to Gemini: ${err.message}` };

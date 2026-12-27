@@ -73,7 +73,7 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
         sfxVolume: 0.8,
         ambientVolume: 0.35,
         isMuted: false,
-        credentials: { endpoint: 'http://localhost:11434', ollamaStrongModel: 'qwen2.5:7b' }
+        credentials: { endpoint: 'http://localhost:11434', ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest' }
       },
       onUpdateSettings: () => {},
       onClose: () => {},
@@ -84,11 +84,13 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
   assert.match(html, /role="dialog"/);
   assert.match(html, /Ollama Strong/);
   assert.match(html, /Ollama Weak/);
+  assert.match(html, /Thinking ON/);
+  assert.match(html, /Thinking OFF/);
   assert.match(html, /Groq Cloud/);
-  assert.match(html, /Gemini 2\.5/);
+  assert.match(html, /Gemini 3\.8/);
   assert.equal(/Offline Synth|Instant Replay Cache|Persistent Wish Cache/.test(html), false);
-  assert.match(html, /Dual-Local \(qwen2\.5:7b \+ llama3\.2:3b\)/);
-  assert.match(html, /Hybrid \(qwen2\.5:7b Local \+ Groq Instant Animator\)/);
+  assert.match(html, /Dual-Local \(HammerAI\/gemma-4-e4b-heretic:latest \+ HammerAI\/gemma-4-e4b-heretic:latest\)/);
+  assert.match(html, /Hybrid \(HammerAI\/gemma-4-e4b-heretic:latest Local \+ Groq Instant Animator\)/);
   assert.match(html, /CHAMBER GRAVITY/);
   assert.match(html, /Moon \(0\.2G\)/);
 
@@ -102,8 +104,8 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
         isMuted: false,
         credentials: {
           endpoint: 'http://localhost:11434',
-          ollamaStrongModel: 'qwen2.5:7b',
-          ollamaWeakModel: 'llama3.2:3b',
+          ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
+          ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest',
           ollamaStage2Mode: 'hybrid_groq',
           groqApiKey: 'gsk_test123'
         }

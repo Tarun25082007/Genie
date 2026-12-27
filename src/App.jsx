@@ -10,7 +10,7 @@ import { THEME_SETS, DEFAULT_CUSTOMIZATION, getAvailableThemes, resolveDefaultGe
 import { audioSynth } from './engine/audioSynth';
 import { choreographyRunner } from './engine/choreographyRunner';
 import { vfxSystem } from './engine/vfxSystem';
-import { interpretWishWithDirector } from './services/llmDirector';
+import { interpretWishWithDirector, DEFAULT_OLLAMA_MODEL } from './services/llmDirector';
 import { safeGetItem, safeSetItem } from './utils/safeStorage';
 import {
   Palette,
@@ -116,20 +116,21 @@ export default function App() {
       safeSetItem('genie_provider', 'ollama_strong');
     }
 
-    const migratedModels = safeGetItem('genie_model_migrated_v1') === 'true';
+    const migratedModelsV2 = safeGetItem('genie_model_migrated_v2') === 'true';
+    const LEGACY_MODELS = new Set(['llama3.3', 'llama3.2', 'qwen2.5:7b', 'llama3.2:3b']);
     let strongModel = safeGetItem('genie_ollamaStrongModel');
-    if (!strongModel || (!migratedModels && strongModel === 'llama3.3')) {
-      strongModel = 'qwen2.5:7b';
-      safeSetItem('genie_ollamaStrongModel', 'qwen2.5:7b');
+    if (!strongModel || (!migratedModelsV2 && LEGACY_MODELS.has(strongModel))) {
+      strongModel = DEFAULT_OLLAMA_MODEL;
+      safeSetItem('genie_ollamaStrongModel', DEFAULT_OLLAMA_MODEL);
     }
 
     let weakModel = safeGetItem('genie_ollamaWeakModel');
-    if (!weakModel || (!migratedModels && weakModel === 'llama3.2')) {
-      weakModel = 'llama3.2:3b';
-      safeSetItem('genie_ollamaWeakModel', 'llama3.2:3b');
+    if (!weakModel || (!migratedModelsV2 && LEGACY_MODELS.has(weakModel))) {
+      weakModel = DEFAULT_OLLAMA_MODEL;
+      safeSetItem('genie_ollamaWeakModel', DEFAULT_OLLAMA_MODEL);
     }
-    if (!migratedModels) {
-      safeSetItem('genie_model_migrated_v1', 'true');
+    if (!migratedModelsV2) {
+      safeSetItem('genie_model_migrated_v2', 'true');
     }
 
     const savedStage2Mode = safeGetItem('genie_ollamaStage2Mode') === 'hybrid_groq' ? 'hybrid_groq' : 'dual_local';
@@ -289,16 +290,18 @@ export default function App() {
     setIsCertificateMinimized(false);
     vfxSystem.spawnEmote(480, 400, 'QUESTION');
 
-    const strongName = settings.credentials?.ollamaStrongModel || 'qwen2.5:7b';
-    const weakName = settings.credentials?.ollamaWeakModel || 'llama3.2:3b';
+    const strongName = settings.credentials?.ollamaStrongModel || DEFAULT_OLLAMA_MODEL;
+    const weakName = settings.credentials?.ollamaWeakModel || DEFAULT_OLLAMA_MODEL;
     const isHybridMode = settings.credentials?.ollamaStage2Mode === 'hybrid_groq';
-    const stage1LabelName = settings.provider === 'ollama_weak' ? weakName : strongName;
+    const stage1LabelName = settings.provider === 'ollama_weak'
+      ? `${weakName} (no-think)`
+      : `${strongName} (think)`;
     const providerLabel = (settings.provider === 'ollama_strong' || settings.provider === 'ollama_weak' || settings.provider === 'ollama')
       ? (isHybridMode
         ? `Hybrid (${stage1LabelName} + Groq Instant)`
         : settings.provider === 'ollama_weak'
-        ? `Local Ollama (${weakName})`
-        : `Local Ollama (${strongName} -> ${weakName})`)
+        ? `Local Ollama (${weakName} • no-think)`
+        : `Local Ollama (${strongName} think -> ${weakName} no-think)`)
       : settings.provider === 'groq'
       ? 'Groq Cloud (Llama-3.3)'
       : settings.provider === 'gemini'
@@ -527,7 +530,7 @@ export default function App() {
     if (cert.pipeline === 'hybrid_groq') {
       return (
         <span
-          title={`${cert.stage1_model || 'qwen2.5:7b'} + ${cert.stage2_model || 'groq:llama-3.1-8b-instant'}`}
+          title={`${cert.stage1_model || DEFAULT_OLLAMA_MODEL} + ${cert.stage2_model || 'groq:llama-3.1-8b-instant'}`}
           className="text-[9px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-bold shrink-0"
         >
           ⚡ HYBRID LLM
@@ -541,8 +544,8 @@ export default function App() {
     );
   };
 
-  const strongModelDisplay = settings.credentials?.ollamaStrongModel || 'qwen2.5:7b';
-  const weakModelDisplay = settings.credentials?.ollamaWeakModel || 'llama3.2:3b';
+  const strongModelDisplay = settings.credentials?.ollamaStrongModel || DEFAULT_OLLAMA_MODEL;
+  const weakModelDisplay = settings.credentials?.ollamaWeakModel || DEFAULT_OLLAMA_MODEL;
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-black text-slate-100 flex flex-col font-pixel select-none">
@@ -622,7 +625,7 @@ export default function App() {
             type="button"
             onClick={handleToggleOllama}
             aria-label={`Switch local model (currently ${settings.provider})`}
-            title={`Active Local Model: ${settings.provider === 'ollama_strong' ? `Strong (${strongModelDisplay})` : settings.provider === 'ollama_weak' ? `Weak (${weakModelDisplay})` : settings.provider}. Click to toggle Ollama Strong/Weak.`}
+            title={`Active Local Model: ${settings.provider === 'ollama_strong' ? `Strong / Think (${strongModelDisplay})` : settings.provider === 'ollama_weak' ? `Weak / No-Think (${weakModelDisplay})` : settings.provider}. Click to toggle Ollama Strong (Think) / Weak (No-Think).`}
             className={`flex items-center gap-1.5 px-2 md:px-2.5 py-1.5 rounded-xl border text-[10px] font-bold tracking-wider transition-all shadow-sm ${
               settings.provider === 'ollama_strong'
                 ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-500/50 text-amber-300'
@@ -634,14 +637,14 @@ export default function App() {
             {settings.provider === 'ollama_strong' ? (
               <>
                 <Cpu className="w-3.5 h-3.5 text-amber-400" />
-                <span className="sm:hidden">STRONG</span>
-                <span className="hidden sm:inline">STRONG ({strongModelDisplay})</span>
+                <span className="sm:hidden">THINK</span>
+                <span className="hidden sm:inline">STRONG · THINK</span>
               </>
             ) : settings.provider === 'ollama_weak' ? (
               <>
                 <Zap className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="sm:hidden">WEAK</span>
-                <span className="hidden sm:inline">WEAK ({weakModelDisplay})</span>
+                <span className="sm:hidden">FAST</span>
+                <span className="hidden sm:inline">WEAK · NO-THINK</span>
               </>
             ) : (
               <>
