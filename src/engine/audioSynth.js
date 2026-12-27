@@ -675,6 +675,82 @@ export class AudioSynth {
     });
   }
 
+  // Dynamic mode-keyed outcome cue played on reveal/aftermath (never spoils the roll early)
+  playOutcomeCue(outcomeMode = 'LITERAL', survived = true, isTrueEnding = false) {
+    this.unlock();
+    if (!this.ctx || this.isMuted) return;
+    const now = this.ctx.currentTime;
+
+    if (isTrueEnding) {
+      const notes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+      notes.forEach((freq, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.09);
+        gain.gain.linearRampToValueAtTime(0.24, now + idx * 0.09 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.09 + 0.65);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(now + idx * 0.09);
+        osc.stop(now + idx * 0.09 + 0.7);
+      });
+      return;
+    }
+
+    if (outcomeMode === 'CINEMATIC' && survived) {
+      // Heroic major swell
+      [349.23, 440.0, 523.25, 698.46].forEach((freq, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.05);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.05);
+        gain.gain.linearRampToValueAtTime(0.18, now + idx * 0.05 + 0.06);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.05 + 0.75);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(now + idx * 0.05);
+        osc.stop(now + idx * 0.05 + 0.8);
+      });
+      return;
+    }
+
+    if (outcomeMode === 'LETHAL' || !survived) {
+      // Ominous low drone
+      [73.42, 55.0, 43.65].forEach((freq, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.88, now + idx * 0.08 + 0.7);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.08);
+        gain.gain.linearRampToValueAtTime(0.14, now + idx * 0.08 + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 0.8);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(now + idx * 0.08);
+        osc.stop(now + idx * 0.08 + 0.85);
+      });
+      return;
+    }
+
+    // LITERAL: playful ironic comedic boop-thud
+    [392.0, 329.63, 196.0].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx === 2 ? 'sine' : 'square';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.07);
+      gain.gain.setValueAtTime(idx === 2 ? 0.2 : 0.06, now + idx * 0.07);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.16);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now + idx * 0.07);
+      osc.stop(now + idx * 0.07 + 0.18);
+    });
+  }
+
   // Frantic Heartbeat for Insanity / Panic
   playHeartbeat() {
     this.unlock();

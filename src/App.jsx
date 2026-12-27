@@ -4,16 +4,14 @@ import confetti from 'canvas-confetti';
 import GameCanvas from './components/GameCanvas';
 import DialogueBox from './components/DialogueBox';
 import WishInputBar from './components/WishInputBar';
-import ThemeCustomizerModal from './components/ThemeCustomizerModal';
 import SettingsModal from './components/SettingsModal';
-import { THEME_SETS, DEFAULT_CUSTOMIZATION, getAvailableThemes, resolveDefaultGenieCustomization } from './data/themes';
+import { THEME_SETS, DEFAULT_CUSTOMIZATION, resolveDefaultGenieCustomization } from './data/themes';
 import { audioSynth } from './engine/audioSynth';
 import { choreographyRunner } from './engine/choreographyRunner';
 import { vfxSystem } from './engine/vfxSystem';
-import { interpretWishWithDirector, DEFAULT_OLLAMA_MODEL } from './services/llmDirector';
+import { interpretWishWithDirector, DEFAULT_OLLAMA_MODEL, rollOutcomeMode } from './services/llmDirector';
 import { safeGetItem, safeSetItem } from './utils/safeStorage';
 import {
-  Palette,
   Settings as SettingsIcon,
   RotateCcw,
   Volume2,
@@ -27,62 +25,15 @@ import {
   Zap
 } from 'lucide-react';
 
+const CLASSIC_THEME = THEME_SETS.djinn_classic;
+const FIXED_MAX_WISHES = 3;
+
 export default function App() {
-  const [themes, setThemes] = useState(() => getAvailableThemes());
+  const [customization] = useState(() => ({
+    player: { ...DEFAULT_CUSTOMIZATION.player },
+    genie: { ...resolveDefaultGenieCustomization(CLASSIC_THEME), maxWishes: FIXED_MAX_WISHES }
+  }));
 
-  const [currentThemeId, setCurrentThemeId] = useState(() => {
-    const initialThemes = getAvailableThemes();
-    const saved = safeGetItem('genie_theme_id');
-    return saved && initialThemes[saved] ? saved : 'djinn_classic';
-  });
-
-  const [customization, setCustomization] = useState(() => {
-    const initialThemes = getAvailableThemes();
-    const savedId = safeGetItem('genie_theme_id');
-    const initialTheme = (savedId && initialThemes[savedId]) || initialThemes.djinn_classic || THEME_SETS.djinn_classic;
-    const defaultCust = {
-      player: { ...DEFAULT_CUSTOMIZATION.player },
-      genie: resolveDefaultGenieCustomization(initialTheme)
-    };
-    const rawSaved = safeGetItem('genie_customization_v1');
-    if (rawSaved) {
-      try {
-        const parsed = JSON.parse(rawSaved);
-        if (parsed && typeof parsed === 'object') {
-          const p = parsed.player && typeof parsed.player === 'object' ? parsed.player : {};
-          const safePlayer = {
-            ...defaultCust.player,
-            ...(typeof p.name === 'string' && p.name.trim() ? { name: p.name.trim().slice(0, 24) } : {}),
-            ...(typeof p.skinColor === 'string' ? { skinColor: p.skinColor } : {}),
-            ...(typeof p.shirtColor === 'string' ? { shirtColor: p.shirtColor } : {}),
-            ...(typeof p.pantsColor === 'string' ? { pantsColor: p.pantsColor } : {}),
-            ...(typeof p.hatStyle === 'string' ? { hatStyle: p.hatStyle } : {})
-          };
-          let safeGenie = defaultCust.genie;
-          if (parsed.genie && typeof parsed.genie === 'object' && (!parsed.themeId || parsed.themeId === initialTheme.id)) {
-            const g = parsed.genie;
-            safeGenie = {
-              ...defaultCust.genie,
-              ...(typeof g.variant === 'string' ? { variant: g.variant } : {}),
-              ...(typeof g.name === 'string' && g.name.trim() ? { name: g.name.trim().slice(0, 48) } : {}),
-              ...(typeof g.role === 'string' && g.role.trim() ? { role: g.role.trim().slice(0, 48) } : {}),
-              ...(typeof g.relic === 'string' ? { relic: g.relic } : {}),
-              ...(typeof g.introDialogue === 'string' ? { introDialogue: g.introDialogue } : {}),
-              ...(typeof g.victoryDialogue === 'string' ? { victoryDialogue: g.victoryDialogue } : {}),
-              ...(typeof g.voiceBaseFreq === 'number' && Number.isFinite(g.voiceBaseFreq) ? { voiceBaseFreq: Math.max(40, Math.min(600, g.voiceBaseFreq)) } : {}),
-              ...(typeof g.maxWishes === 'number' && Number.isFinite(g.maxWishes) ? { maxWishes: Math.max(1, Math.min(5, Math.round(g.maxWishes))) } : {})
-            };
-          }
-          return { player: safePlayer, genie: safeGenie };
-        }
-      } catch {
-        // Ignore malformed saved customization
-      }
-    }
-    return defaultCust;
-  });
-
-  const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
 
   // Dialogue & Choreography state
@@ -133,7 +84,8 @@ export default function App() {
       safeSetItem('genie_model_migrated_v2', 'true');
     }
 
-    const savedStage2Mode = safeGetItem('genie_ollamaStage2Mode') === 'hybrid_groq' ? 'hybrid_groq' : 'dual_local';
+    const rawStage2Mode = safeGetItem('genie_ollamaStage2Mode');
+    const savedStage2Mode = (rawStage2Mode === 'hybrid_groq' || rawStage2Mode === 'hybrid_gemini') ? rawStage2Mode : 'dual_local';
     const legacySharedKey = safeGetItem('genie_apiKey') || '';
     const savedGroqKey =
       safeGetItem('genie_groqApiKey') ||
@@ -166,8 +118,8 @@ export default function App() {
     };
   });
 
-  const theme = themes[currentThemeId] || themes.djinn_classic || THEME_SETS.djinn_classic;
-  const maxWishes = customization?.genie?.maxWishes || theme.maxWishes || 3;
+  const theme = CLASSIC_THEME;
+  const maxWishes = FIXED_MAX_WISHES;
   const activeVoiceBaseFreq = customization?.genie?.voiceBaseFreq || theme.voiceBaseFreq || 130;
 
   // Initial intro dialogue on realm entry or variant switch
@@ -181,7 +133,7 @@ export default function App() {
       voiceBaseFreq: activeVoiceBaseFreq,
       survived: true
     });
-  }, [currentThemeId, customization?.genie?.variant]);
+  }, [customization?.genie?.variant]);
 
   // Global Escape handler for modals & certificate overlay
   useEffect(() => {
@@ -189,15 +141,13 @@ export default function App() {
       if (e.key !== 'Escape') return;
       if (isSettingsModalOpen) {
         setIsSettingsModalOpen(false);
-      } else if (isThemeModalOpen) {
-        setIsThemeModalOpen(false);
       } else if (activeCertificate && !isCertificateMinimized) {
         setIsCertificateMinimized(true);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isSettingsModalOpen, isThemeModalOpen, activeCertificate, isCertificateMinimized]);
+  }, [isSettingsModalOpen, activeCertificate, isCertificateMinimized]);
 
   const cancelPendingWishRequest = () => {
     wishRequestIdRef.current += 1;
@@ -230,7 +180,7 @@ export default function App() {
     if (audioUnlockedRef.current || (audioSynth.ctx && audioSynth.ctx.state === 'running')) {
       audioUnlockedRef.current = true;
       audioSynth.unlock();
-      audioSynth.startAmbientMusic(currentThemeId);
+      audioSynth.startAmbientMusic('djinn_classic');
       return () => {
         audioSynth.stopAmbientMusic();
       };
@@ -239,7 +189,7 @@ export default function App() {
     const handleFirstInteraction = () => {
       audioUnlockedRef.current = true;
       audioSynth.unlock();
-      audioSynth.startAmbientMusic(currentThemeId);
+      audioSynth.startAmbientMusic('djinn_classic');
       window.removeEventListener('click', handleFirstInteraction);
       window.removeEventListener('keydown', handleFirstInteraction);
     };
@@ -252,7 +202,7 @@ export default function App() {
       window.removeEventListener('keydown', handleFirstInteraction);
       audioSynth.stopAmbientMusic();
     };
-  }, [currentThemeId]);
+  }, []);
 
   const clearVictoryTimeout = () => {
     if (victoryTimeoutRef.current) {
@@ -292,13 +242,16 @@ export default function App() {
 
     const strongName = settings.credentials?.ollamaStrongModel || DEFAULT_OLLAMA_MODEL;
     const weakName = settings.credentials?.ollamaWeakModel || DEFAULT_OLLAMA_MODEL;
-    const isHybridMode = settings.credentials?.ollamaStage2Mode === 'hybrid_groq';
+    const isHybridGroq = settings.credentials?.ollamaStage2Mode === 'hybrid_groq';
+    const isHybridGemini = settings.credentials?.ollamaStage2Mode === 'hybrid_gemini';
     const stage1LabelName = settings.provider === 'ollama_weak'
       ? `${weakName} (no-think)`
       : `${strongName} (think)`;
     const providerLabel = (settings.provider === 'ollama_strong' || settings.provider === 'ollama_weak' || settings.provider === 'ollama')
-      ? (isHybridMode
+      ? (isHybridGroq
         ? `Hybrid (${stage1LabelName} + Groq Instant)`
+        : isHybridGemini
+        ? `Hybrid (${stage1LabelName} + Gemini)`
         : settings.provider === 'ollama_weak'
         ? `Local Ollama (${weakName} • no-think)`
         : `Local Ollama (${strongName} think -> ${weakName} no-think)`)
@@ -321,12 +274,15 @@ export default function App() {
     const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
     wishAbortControllerRef.current = abortController;
 
+    const rolledOutcomeMode = rollOutcomeMode(effectiveWishNumber, maxWishes);
+
     try {
       const scenario = await interpretWishWithDirector(
         wishText,
         settings.provider,
         {
           ...settings.credentials,
+          outcomeMode: rolledOutcomeMode,
           ...(abortController ? { signal: abortController.signal } : {})
         },
         {
@@ -360,6 +316,15 @@ export default function App() {
           ...scenario,
           voice_base_freq: activeVoiceBaseFreq
         });
+        setCurrentDialogue({
+          speaker: customization?.genie?.name || theme.name.split(':')[1]?.trim() || theme.name,
+          text: scenario.opening_line || scenario.genie_taunt,
+          loopholeScore: scenario.loophole_score,
+          loopholeExplanation: 'Watch closely...',
+          voicePitch: scenario.voice_pitch || 1.0,
+          voiceBaseFreq: activeVoiceBaseFreq,
+          survived: scenario.survived
+        });
         vfxSystem.spawnFloatingText(480, 360, '🧠 LLM GENERATED!', '#a855f7', 16);
       } else {
         setIsExecuting(false);
@@ -391,27 +356,62 @@ export default function App() {
     setIsCertificateMinimized(false);
     setActiveCertificate(scenario);
 
+    const speakerName = customization?.genie?.name || theme.name.split(':')[1]?.trim() || theme.name;
+    const isTrueEnding = Boolean(scenario.is_true_ending);
+    const aftermathText = scenario.aftermath_line || (
+      isTrueEnding
+        ? 'Impossible... the pact is broken. You outsmarted the third wish!'
+        : scenario.survived
+        ? 'Still breathing? Enjoy your technically accurate prize.'
+        : 'Signed, sealed, and thoroughly flattened. Next mortal, please.'
+    );
+
+    if (typeof audioSynth.playOutcomeCue === 'function') {
+      audioSynth.playOutcomeCue(scenario.outcome_mode, scenario.survived, isTrueEnding);
+    }
+
+    // Beat 3: Genie reacts to the aftermath
+    setCurrentDialogue({
+      speaker: speakerName,
+      text: aftermathText,
+      loopholeScore: scenario.loophole_score,
+      loopholeExplanation: scenario.loophole_explanation,
+      voicePitch: scenario.voice_pitch || 1.0,
+      voiceBaseFreq: activeVoiceBaseFreq,
+      survived: scenario.survived
+    });
+
     if (scenario.survived) {
       lastRunOutcomeRef.current = 'survived';
       audioSynth.playChime();
       vfxSystem.spawnEmote(480, 400, 'HEART');
-      vfxSystem.spawnFloatingText(480, 360, 'AIRTIGHT SURVIVAL!', '#10b981', 18);
+      vfxSystem.spawnFloatingText(
+        480,
+        360,
+        isTrueEnding ? 'TRUE ENDING!' : 'WISH SURVIVED!',
+        isTrueEnding ? '#fbbf24' : '#10b981',
+        18
+      );
       setSurvivedWishesCount((prev) => prev + 1);
 
-      // Check if final wish of this run was survived -> VICTORY!
+      // Check if final wish of this run was survived -> SECRET TRUE ENDING / VICTORY!
       if (wishNumber >= maxWishes) {
         confetti({
-          particleCount: 160,
-          spread: 80,
+          particleCount: isTrueEnding ? 240 : 160,
+          spread: isTrueEnding ? 100 : 80,
           origin: { y: 0.5 }
         });
         clearVictoryTimeout();
         victoryTimeoutRef.current = setTimeout(() => {
           setCurrentDialogue({
-            speaker: customization?.genie?.name || theme.name.split(':')[1]?.trim() || theme.name,
-            text: customization?.genie?.victoryDialogue || theme.victoryDialogue,
+            speaker: speakerName,
+            text: isTrueEnding
+              ? 'TRUE ENDING UNLOCKED: You outwitted the Monkey’s Paw and broke the third-wish curse!'
+              : (customization?.genie?.victoryDialogue || theme.victoryDialogue),
             loopholeScore: 100,
-            loopholeExplanation: 'CONGRATULATIONS: You have beaten the Monkey’s Paw across every wish!',
+            loopholeExplanation: isTrueEnding
+              ? 'META-WISH LOOPHOLE: You beat the guaranteed lethal third wish!'
+              : 'CONGRATULATIONS: You survived every wish!',
             voicePitch: 1.3,
             survived: true
           });
@@ -453,31 +453,6 @@ export default function App() {
       safeSetItem('genie_provider', nextProvider);
       return { ...prev, provider: nextProvider };
     });
-  };
-
-  const handleSelectTheme = (themeId) => {
-    cancelPendingWishRequest();
-    clearVictoryTimeout();
-    lastRunOutcomeRef.current = null;
-    const freshThemes = getAvailableThemes();
-    setThemes(freshThemes);
-    setCurrentThemeId(themeId);
-    safeSetItem('genie_theme_id', themeId);
-    const nextTheme = freshThemes[themeId] || THEME_SETS.djinn_classic;
-    setCustomization((prev) => {
-      const nextCust = {
-        player: prev.player,
-        genie: resolveDefaultGenieCustomization(nextTheme)
-      };
-      safeSetItem('genie_customization_v1', JSON.stringify({ themeId, ...nextCust }));
-      return nextCust;
-    });
-    setActiveCertificate(null);
-    setIsCertificateMinimized(false);
-    setIsExecuting(false);
-    setWishNumber(1);
-    setSurvivedWishesCount(0);
-    setResetTrigger((prev) => prev + 1);
   };
 
   const handleCertificateContinue = () => {
@@ -527,13 +502,14 @@ export default function App() {
         </span>
       );
     }
-    if (cert.pipeline === 'hybrid_groq') {
+    if (cert.pipeline === 'hybrid_groq' || cert.pipeline === 'hybrid_gemini') {
+      const label = cert.pipeline === 'hybrid_gemini' ? '⚡ HYBRID GEMINI' : '⚡ HYBRID GROQ';
       return (
         <span
-          title={`${cert.stage1_model || DEFAULT_OLLAMA_MODEL} + ${cert.stage2_model || 'groq:llama-3.1-8b-instant'}`}
+          title={`${cert.stage1_model || DEFAULT_OLLAMA_MODEL} + ${cert.stage2_model || (cert.pipeline === 'hybrid_gemini' ? 'gemini' : 'groq:llama-3.1-8b-instant')}`}
           className="text-[9px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-bold shrink-0"
         >
-          ⚡ HYBRID LLM
+          {label}
         </span>
       );
     }
@@ -603,22 +579,6 @@ export default function App() {
             ) : (
               <Volume2 className="w-4 h-4 text-emerald-400" />
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              audioSynth.playButton();
-              setIsThemeModalOpen(true);
-            }}
-            aria-label="Open theme sets and character customizer"
-            title="Theme Sets & Character Customizer"
-            className="flex items-center gap-1 px-2 md:px-2.5 py-1.5 rounded-xl bg-black/40 hover:bg-black/60 border border-slate-800 text-slate-300 hover:text-white transition-colors text-xs font-bold"
-          >
-            <Palette className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden sm:inline">
-              {customization?.genie?.name ? customization.genie.name.split(' ')[0].toUpperCase() : currentThemeId.split('_')[0].toUpperCase()}
-            </span>
           </button>
 
           <button
@@ -829,10 +789,31 @@ export default function App() {
                     {customization?.genie?.role || theme.role}
                   </span>
                   <h2 className="text-base md:text-lg font-bold text-slate-100 mt-1 uppercase">
-                    {activeCertificate.survived
-                      ? (activeCertificate.loophole_score >= 80 ? 'AIRTIGHT WISH — YOU SURVIVED!' : 'WISH GRANTED LITERALLY — YOU SURVIVED!')
+                    {activeCertificate.is_true_ending
+                      ? 'TRUE ENDING — CURSE BROKEN!'
+                      : activeCertificate.survived
+                      ? (activeCertificate.outcome_mode === 'CINEMATIC' ? 'MOVIE MIRACLE — YOU SURVIVED!' : 'WISH GRANTED LITERALLY — YOU SURVIVED!')
                       : 'WISH GRANTED LITERALLY — YOU DIED'}
                   </h2>
+                  {activeCertificate.outcome_mode && (
+                    <span className={`mt-1.5 text-[10px] px-2.5 py-0.5 rounded-full border font-bold tracking-wider uppercase ${
+                      activeCertificate.is_true_ending
+                        ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                        : activeCertificate.outcome_mode === 'CINEMATIC'
+                        ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                        : activeCertificate.outcome_mode === 'LETHAL'
+                        ? 'bg-rose-500/20 border-rose-500 text-rose-200'
+                        : 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                    }`}>
+                      {activeCertificate.is_true_ending
+                        ? '👑 TRUE ENDING'
+                        : activeCertificate.outcome_mode === 'CINEMATIC'
+                        ? '🎬 10% MOVIE MIRACLE'
+                        : activeCertificate.outcome_mode === 'LETHAL'
+                        ? '💀 LETHAL PAW'
+                        : '⚖️ 80% LITERAL TWIST'}
+                    </span>
+                  )}
                 </div>
 
                 {/* Certificate Details */}
@@ -910,27 +891,6 @@ export default function App() {
           )
         )}
       </main>
-
-      {/* Theme Customizer Modal */}
-      {isThemeModalOpen && (
-        <ThemeCustomizerModal
-          currentThemeId={currentThemeId}
-          onSelectTheme={handleSelectTheme}
-          customization={customization}
-          onUpdateCustomization={(newCust) => {
-            setCustomization(newCust);
-            safeSetItem('genie_customization_v1', JSON.stringify({ themeId: currentThemeId, ...newCust }));
-            setThemes(getAvailableThemes());
-            const nextMax = newCust?.genie?.maxWishes;
-            if (nextMax && wishNumber > nextMax) {
-              setWishNumber(1);
-              setSurvivedWishesCount(0);
-              lastRunOutcomeRef.current = null;
-            }
-          }}
-          onClose={() => setIsThemeModalOpen(false)}
-        />
-      )}
 
       {/* Settings Modal */}
       {isSettingsModalOpen && (

@@ -246,20 +246,29 @@ export default function SettingsModal({
                     <Zap className="w-3.5 h-3.5 text-purple-400" /> STAGE 2 ANIMATION COMPILER MODE
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">
-                    {(creds.ollamaStage2Mode || 'dual_local') === 'hybrid_groq' ? '~0.3s Animator' : '100% Offline'}
+                    {(creds.ollamaStage2Mode || 'dual_local') === 'hybrid_groq'
+                      ? '~0.3s Groq'
+                      : (creds.ollamaStage2Mode || 'dual_local') === 'hybrid_gemini'
+                      ? '~1s Gemini'
+                      : '100% Offline'}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5" role="group" aria-label="Ollama Stage 2 Mode">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="group" aria-label="Ollama Stage 2 Mode">
                   {[
                     {
                       id: 'dual_local',
-                      label: `Dual-Local (${creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL} + ${creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL})`,
-                      sub: '0 API cost • 100% local (Stage 2 non-thinking)'
+                      label: 'Dual-Local',
+                      sub: '100% offline • Stage 2 no-think'
                     },
                     {
                       id: 'hybrid_groq',
-                      label: `Hybrid (${creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL} Local + Groq Instant Animator)`,
-                      sub: `llama-3.1-8b-instant online -> ${creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL} offline`
+                      label: 'Hybrid Groq',
+                      sub: 'Local S1 -> Groq S2'
+                    },
+                    {
+                      id: 'hybrid_gemini',
+                      label: 'Hybrid Gemini',
+                      sub: 'Local S1 -> Gemini S2'
                     }
                   ].map((mode) => {
                     const active = (creds.ollamaStage2Mode || 'dual_local') === mode.id;
@@ -308,6 +317,35 @@ export default function SettingsModal({
                         placeholder={`gsk_... (optional: falls back to local ${DEFAULT_OLLAMA_MODEL} offline)`}
                         value={creds.groqApiKey ?? safeGetItem('genie_groqApiKey') ?? ''}
                         onChange={(e) => handleCredentialChange('groqApiKey', e.target.value)}
+                        className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {(creds.ollamaStage2Mode || 'dual_local') === 'hybrid_gemini' && (
+                  <div className="pt-1.5 space-y-1.5 border-t border-slate-800/80">
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="hybrid-gemini-api-key" className="text-slate-300 text-[11px]">
+                        Gemini API Key (Stage 2 Animator):
+                      </label>
+                      <a
+                        href="https://aistudio.google.com/app/apikey"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[10px] text-amber-400 underline hover:text-amber-300 flex items-center gap-1"
+                      >
+                        Get Free Key <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Key className="w-4 h-4 text-slate-500 shrink-0" />
+                      <input
+                        id="hybrid-gemini-api-key"
+                        type="password"
+                        placeholder={`AIza... (optional: falls back to local ${DEFAULT_OLLAMA_MODEL} offline)`}
+                        value={creds.geminiApiKey ?? safeGetItem('genie_geminiApiKey') ?? ''}
+                        onChange={(e) => handleCredentialChange('geminiApiKey', e.target.value)}
                         className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
                       />
                     </div>

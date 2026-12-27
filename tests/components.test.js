@@ -89,8 +89,9 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
   assert.match(html, /Groq Cloud/);
   assert.match(html, /Gemini 3\.8/);
   assert.equal(/Offline Synth|Instant Replay Cache|Persistent Wish Cache/.test(html), false);
-  assert.match(html, /Dual-Local \(HammerAI\/gemma-4-e4b-heretic:latest \+ HammerAI\/gemma-4-e4b-heretic:latest\)/);
-  assert.match(html, /Hybrid \(HammerAI\/gemma-4-e4b-heretic:latest Local \+ Groq Instant Animator\)/);
+  assert.match(html, /Dual-Local/);
+  assert.match(html, /Hybrid Groq/);
+  assert.match(html, /Hybrid Gemini/);
   assert.match(html, /CHAMBER GRAVITY/);
   assert.match(html, /Moon \(0\.2G\)/);
 
@@ -120,29 +121,6 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
 
   const settingsSrc = await fs.readFile(path.resolve('src/components/SettingsModal.jsx'), 'utf8');
   assert.equal(/window\.(confirm|alert|prompt)/.test(settingsSrc), false);
-});
-
-test('ThemeCustomizerModal renders customizer controls and zero blocking window.confirm calls', async () => {
-  const vite = await getVite();
-  const { default: ThemeCustomizerModal } = await vite.ssrLoadModule('/src/components/ThemeCustomizerModal.jsx');
-  const { DEFAULT_CUSTOMIZATION } = await vite.ssrLoadModule('/src/data/themes.js');
-
-  const html = renderToStaticMarkup(
-    React.createElement(ThemeCustomizerModal, {
-      currentThemeId: 'shenron_dragon',
-      onSelectTheme: () => {},
-      customization: DEFAULT_CUSTOMIZATION,
-      onUpdateCustomization: () => {},
-      onClose: () => {}
-    })
-  );
-
-  assert.match(html, /role="dialog"/);
-  assert.match(html, /\+ NEW CUSTOM THEME/);
-  assert.match(html, /SELECT ENTITY ARCHETYPE/);
-
-  const customizerSrc = await fs.readFile(path.resolve('src/components/ThemeCustomizerModal.jsx'), 'utf8');
-  assert.equal(/window\.(confirm|alert|prompt)/.test(customizerSrc), false);
 });
 
 test('DialogueBox renders speaker banner, airtightness score, and ruling toggle cleanly', async () => {
@@ -179,7 +157,7 @@ test('App SSR renders cleanly with all HUD landmarks and dedicated theme synth i
   const appHtml = renderToStaticMarkup(React.createElement(App));
   assert.match(appHtml, /GENIE/);
   assert.match(appHtml, /aria-label="Enter your wish"/);
-  assert.match(appHtml, /aria-label="Open theme sets and character customizer"/);
+  assert.doesNotMatch(appHtml, /aria-label="Open theme sets and character customizer"/);
 
   const synth = new AudioSynth();
   synth.startAmbientMusic('cyberpunk_2099');

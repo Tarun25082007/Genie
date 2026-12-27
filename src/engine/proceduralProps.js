@@ -1,5 +1,6 @@
 // Matter.js Rigid Body Prop Builder + Runtime Custom 16x16 Pixel Sprites + Geometric Hazard Bodies
 import Matter from 'matter-js';
+import { getOffscreenParametricSprite } from './parametricSpriteEngine.js';
 
 const { Bodies, Body } = Matter;
 
@@ -618,7 +619,13 @@ export function renderPropBody(ctx, body, timeMs = (typeof performance !== 'unde
         matrix: activeDef.matrix_frame2
       };
     }
-    const offscreen = getOffscreenPixelSprite(activeDef, custom.scale ?? activeDef.scale ?? 4);
+    // Prefer the rich 64x64 hybrid parametric sprite engine when visual_spec is provided or inferable
+    const parametricCanvas = getOffscreenParametricSprite(
+      custom.customDef.visual_spec || null,
+      custom.customDef.name || '',
+      64
+    );
+    const offscreen = parametricCanvas || getOffscreenPixelSprite(activeDef, custom.scale ?? activeDef.scale ?? 4);
     if (offscreen) {
       drawDeformedOffscreenSprite(ctx, offscreen, deform, flipX);
     }

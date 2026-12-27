@@ -1,8 +1,74 @@
 // Multi-Provider LLM Director Router + Strict Schema Sanitizer & System Prompt Template
 import { normalizeSpriteDeformation, buildSecondAnimationFrame } from '../engine/proceduralProps.js';
+import { sanitizeVisualSpec } from '../engine/parametricSpriteEngine.js';
 
 export const DEFAULT_OLLAMA_MODEL = 'HammerAI/gemma-4-e4b-heretic:latest';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+
+export const OUTCOME_MODES = Object.freeze({
+  CINEMATIC: 'CINEMATIC',
+  LITERAL: 'LITERAL',
+  LETHAL: 'LETHAL'
+});
+
+/**
+ * Rolls one of the 3 director-side outcome modes:
+ * - Wish >= maxWishes (final wish): ALWAYS 'LETHAL' (guaranteed sure-hit kill).
+ * - Earlier wishes: 10% CINEMATIC, 80% LITERAL, 10% LETHAL.
+ */
+export function rollOutcomeMode(wishNumber = 1, maxWishes = 3, rng = Math.random) {
+  if (wishNumber >= maxWishes) return OUTCOME_MODES.LETHAL;
+  const r = typeof rng === 'function' ? Number(rng()) : Math.random();
+  const clamped = Number.isFinite(r) ? Math.max(0, Math.min(0.999999, r)) : Math.random();
+  if (clamped < 0.10) return OUTCOME_MODES.CINEMATIC;
+  if (clamped < 0.90) return OUTCOME_MODES.LITERAL;
+  return OUTCOME_MODES.LETHAL;
+}
+
+const META_WISH_LOOPHOLE_RE = /\b(?:cancel|nullify|void|revoke|undo|erase|delete|remove|block|disable|forbid|ban|prevent|stop|negate|skip|forfeit|free\s+(?:myself|me|us)|set\s+(?:myself|me|us)\s+free|release\s+(?:myself|me|us)|no\s+more\s+wishes|end\s+(?:this|the)\s+(?:game|curse|pact|contract|deal)|never\s+(?:kill|harm|hurt|die)|can'?t\s+(?:kill|harm|hurt)|cannot\s+(?:kill|harm|hurt)|swap\s+places?|lose\s+(?:your|the)\s+power|unwish|anti-?wish|paradox)\b/i;
+
+/**
+ * Detects whether a Wish 3 submission explicitly attempts a meta-wish loophole
+ * (e.g., nullifying the kill/wish itself, breaking the pact, or disarming the Genie).
+ * True Ending requires BOTH this meta-wish AND surviving the resulting physics.
+ */
+export function detectMetaWishLoophole(wishText) {
+  const clean = typeof wishText === 'string' ? wishText.trim() : '';
+  if (!clean) return false;
+  return META_WISH_LOOPHOLE_RE.test(clean);
+}
+
+/**
+ * Builds the strict prompt directive for the rolled outcome mode.
+ */
+export function buildOutcomeModeDirective(outcomeMode, wishNumber = 1, maxWishes = 3, hasMetaLoophole = false) {
+  const isFinalWish = wishNumber >= maxWishes;
+  if (isFinalWish && hasMetaLoophole) {
+    return `OUTCOME MODE: SECRET_META_LOOPHOLE (FINAL WISH ${wishNumber}/${maxWishes}). The mortal attempted a meta-wish to outsmart your guaranteed third-wish kill. React shocked, begrudgingly impressed, and test their pact with dramatic non-lethal spectacle (NO neck/head/all DESTROY_JOINT, NO DELETE_FLOOR). Set "survived": true, "loophole_score": 95..100.`;
+  }
+  if (outcomeMode === OUTCOME_MODES.CINEMATIC) {
+    return `OUTCOME MODE: CINEMATIC (10% MOVIE MIRACLE). Grant this wish in a dramatic, awesome, movie-like way! Keep the player completely ALIVE and triumphant ("survived": true, "loophole_score": 90..100). Use dazzling GOLD/SPARK/ICE/WATER effects and dramatic camera zoom — NO lethal damage, NO neck/head/all DESTROY_JOINT, NO DELETE_FLOOR.`;
+  }
+  if (outcomeMode === OUTCOME_MODES.LETHAL) {
+    return isFinalWish
+      ? `OUTCOME MODE: LETHAL (GUARANTEED FINAL WISH ${wishNumber}/${maxWishes} KILL). No matter what they wished for, this third wish MUST be a sure-hit kill! Twist it into an unavoidable fatal execution ("survived": false, "loophole_score": 0..25).`
+      : `OUTCOME MODE: LETHAL (10% FATAL PAW). Whatever they wished for, twist it so it kills them decisively ("survived": false, "loophole_score": 5..35).`;
+  }
+  return `OUTCOME MODE: LITERAL (80% HYPER-LITERAL TWIST). Give them LITERALLY what they asked for in a physical, comedic, inconvenient, or painfully funny way (e.g., "1kg of gold" drops a 1kg gold block onto their feet and hurts them). Default to "survived": true ("loophole_score": 50..79) with comedic pain/trolling unless the wish itself is inherently suicidal.`;
+}
+
+function buildFallbackAftermathLine(survived, outcomeMode, isTrueEnding) {
+  if (isTrueEnding) {
+    return 'Impossible... the pact is broken. Enjoy your fleeting freedom, mortal.';
+  }
+  if (outcomeMode === OUTCOME_MODES.CINEMATIC && survived) {
+    return 'Huh. Even I have to admit... that looked pretty good.';
+  }
+  if (!survived) {
+    return 'Signed, sealed, and thoroughly flattened. Next mortal, please.';
+  }
+  return 'Still breathing? Enjoy your technically accurate prize.';
+}
 
 const VALID_CHOREOGRAPHY_VERBS = new Set([
   'SPAWN_OBJECT',
@@ -104,29 +170,14 @@ export function populateSystemPrompt(theme, wishNumber = 1, maxWishes = 3) {
     .replace('{{MAX_WISHES}}', String(maxWishes));
 }
 
-export const STAGE1_WISH_TWISTER_PROMPT = `You are {{GENIE_NAME}}, {{GENIE_ROLE}}.
-Persona style: {{PERSONA_PROMPT}}
-Current Wish: {{WISH_NUMBER}} of {{MAX_WISHES}}.
-
-YOUR ONLY JOB IN STAGE 1:
-You are a malicious, hyper-literal Monkey's Paw Genie. You MUST twist the user's wish so it is NEVER fulfilled as desired.
-- NEVER say "your wish is vague" or "lacks bounds". Twist every word, pun, idiom, or unit against the wisher.
-- Use "survived": false (loophole_score: 5..35) when the literal twist kills the player.
-- Use "survived": true (loophole_score: 65..95) ONLY when the wish has explicit safety clauses, and even then you MUST subject the player to ironic non-lethal torment (e.g., locking them in a cage, shrinking them to 0.25x, tethering them to the ceiling, flooding the room, or pelting them with useless literal versions).
-- FORBIDDEN: NEVER describe an object simply falling straight down onto the player's head at (480, 90). Direct a dynamic 3-act side-scrolling slapstick sequence (0ms-4000ms) inside a 960x540 chamber (player at x=480, y=440) using lateral entrances, charging creatures, projectiles, growing/shrinking limbs, gravity vortexes, floods, or tethers.
-- Pick one matching "anim_style": "WALK_BOUNCE" | "CHOMP" | "FLAP_WINGS" | "WOBBLE_SLIME" | "SPIN_SAW" | "PULSE_GLOW" | "FLOAT_WAVE".
-
-Return ONLY valid JSON with these exact fields (keep response concise, under 320 tokens):
-{
-  "survived": false,
-  "loophole_score": 15,
-  "genie_taunt": "In-character mocking dialogue twisting their exact words!",
-  "loophole_explanation": "Short legal/physical explanation of how their phrasing backfired.",
-  "voice_pitch": 1.0,
-  "prop_visual_spec": "Describe the 16x16 pixel object/creature to draw, its main colors, and how it moves.",
-  "anim_style": "CHOMP",
-  "animation_script": "Act 1 (0-600ms): Lateral spawn at x=80 or x=860 + camera/ragdoll reaction. Act 2 (600-2200ms): Charging/orbiting/projectile mayhem & limb mutation or gravity twist. Act 3 (2200-4000ms): Arena hazard & finale."
-}`;
+export const STAGE1_WISH_TWISTER_PROMPT = `You are {{GENIE_NAME}}, {{GENIE_ROLE}}. Tone: {{PERSONA_PROMPT}}. Wish {{WISH_NUMBER}} of {{MAX_WISHES}}.
+Twist the wish literally — NEVER say "vague" or "lacks bounds".
+- survived=false (score 5..35): literal twist kills the player.
+- survived=true (score 65..95): non-lethal ironic torment (cage, 0.25x shrink, ceiling tether, flood).
+- Never drop straight onto (480, 90); direct a 3-act sequence (0-4000ms) inside 960x540 (player x=480, y=440) with lateral spawns, behaviors, mutations, gravity, or hazards.
+- anim_style: WALK_BOUNCE|CHOMP|FLAP_WINGS|WOBBLE_SLIME|SPIN_SAW|PULSE_GLOW|FLOAT_WAVE.
+Return strict JSON only (<300 tokens):
+{"survived":false,"loophole_score":15,"genie_taunt":"...","opening_line":"...","aftermath_line":"...","loophole_explanation":"...","voice_pitch":1.0,"prop_visual_spec":"16x16 pixel object, colors, motion","anim_style":"CHOMP","animation_script":"Act1(0-600ms):... Act2(600-2200ms):... Act3(2200-4000ms):..."}`;
 
 export const STAGE1_TWISTER_PROMPT_TEMPLATE = STAGE1_WISH_TWISTER_PROMPT;
 
@@ -139,53 +190,30 @@ export function populateStage1Prompt(theme, wishNumber = 1, maxWishes = 3) {
     .replace('{{MAX_WISHES}}', String(maxWishes));
 }
 
-export const STAGE2_ANIMATION_COMPILER_PROMPT = `You are Stage 2 (The 2D Pixel Art & Physics Choreography Compiler) for a 960x540 sandbox game (Terraria / Stardew Valley style).
-Player stands at (x=480, y=440). Floor is y=504, Left wall is x=36, Right wall is x=924, Ceiling is y=36.
-
-Convert the provided "prop_visual_spec", "anim_style", and "animation_script" into:
-1. "custom_prop": A 2-frame 16x16 pixel sprite ("matrix" + "matrix_frame2") using single-character hex color keys ('.' is null/transparent) and "anim_style" from:
-   - "CHOMP" | "WALK_BOUNCE" | "FLAP_WINGS" | "WOBBLE_SLIME" | "SPIN_SAW" | "PULSE_GLOW" | "FLOAT_WAVE" | "NONE"
-2. "choreography_timeline": 6 to 10 timed events (0ms to 4000ms) executing all 3 acts of the animation_script.
-   FORBIDDEN: Do NOT simply spawn an object at (480, 90) to fall on the player's head. Every choreography_timeline MUST contain 6 to 10 timed beats across 0ms-4000ms combining lateral spawns (x: 80..220 or x: 740..880), PROP_BEHAVIOR, MUTATE_PART, EMIT_PARTICLES, and WORLD_MODIFIER.
-- OBEY SURVIVAL MODE:
-  * If survived=true (NON-LETHAL TORMENT): NEVER use DESTROY_JOINT on "neck", "head", or "all"; NEVER use DELETE_FLOOR, CEILING_SPIKES, RED_FLASH, RED_GORE_FLASH, or BLOOD/ACID/LAVA particles. Use 0.25x MUTATE_PART, ATTACH_CONSTRAINT, GRAVITY/BLACK_HOLE, ENCAGE_PLAYER/FLOOD_GOLD/FLOOD_WATER.
-  * If survived=false (LETHAL LITERALISM): Execute full destruction with charging/homing props, FIRE/LAVA/ACID/BLOOD, DESTROY_JOINT, and CAMERA_FX.
-
-AVAILABLE VERBS FOR choreography_timeline:
-- SPAWN_OBJECT: { "prop_type": "CUSTOM_PROP", "x": 80..880, "y": 120..450, "vx": -22..22, "vy": -12..12, "mass": 10..800, "scale": 2.5..5.5, "count": 1..6, "spread_x": 30..90, "anim_style": "CHOMP"|"WALK_BOUNCE"|"FLAP_WINGS"|"WOBBLE_SLIME"|"SPIN_SAW"|"PULSE_GLOW", "behavior": "CHARGE_PLAYER"|"HOMING_SWARM"|"ORBIT_PLAYER"|"SHOOT_PROJECTILES"|"GROW_CONTINUOUSLY"|"BOUNCE_CHAOS" }
-- PROP_BEHAVIOR: { "target": "LAST_SPAWNED"|"LAST_BATCH"|"ALL", "behavior": "CHARGE_PLAYER"|"HOMING_SWARM"|"ORBIT_PLAYER"|"SHOOT_PROJECTILES"|"GROW_CONTINUOUSLY"|"BOUNCE_CHAOS", "duration_ms": 1000..3000, "speed": 8..18, "radius": 70..150, "projectile_type": "FIRE"|"ACID"|"LAVA"|"ICE"|"GOLD"|"SPARK", "anim_style": "WALK_BOUNCE"|"CHOMP"|"FLAP_WINGS"|"WOBBLE_SLIME"|"SPIN_SAW"|"PULSE_GLOW" }
-- TWEEN_PROP: { "target": "LAST_SPAWNED"|"LAST_BATCH"|"ALL", "to_x": 100..860, "to_y": 120..460, "to_angle": -3.14..3.14, "to_scale": 0.5..3.0, "duration_ms": 500..1800 }
-- RAGDOLL_STATE: { "state": "BURN"|"FREEZE"|"STRETCH"|"SQUASH"|"PETRIFY_STONE"|"LEVITATE"|"MANIC_PANIC"|"PANIC", "duration_ms": 1000..3000 }
-- ARENA_HAZARD: { "hazard": "FLOOD_LAVA"|"FLOOD_ACID"|"FLOOD_WATER"|"FLOOD_GOLD"|"ACID_RAIN"|"METEOR_SHOWER"|"LASER_SWEEP"|"ENCAGE_PLAYER", "duration_ms": 1500..3500 }
-- MUTATE_PART: { "part": "head"|"torso"|"leftArm"|"rightArm"|"leftLeg"|"rightLeg"|"all", "scale_x": 0.25..2.8, "scale_y": 0.25..2.8, "explode_if_scale_above": 2.4 }
-- APPLY_FORCE: { "target": "head"|"torso"|"all", "fx": -0.35..0.35, "fy": -0.35..0.35 }
-- ATTACH_CONSTRAINT: { "part": "head"|"torso"|"leftArm", "target_type": "WORLD"|"LAST_SPAWNED_PROP", "world_x": 150..800, "world_y": 80..450, "length": 30..120 }
-- EMIT_PARTICLES: { "type": "BLOOD"|"FIRE"|"ACID"|"GOLD"|"SPARK"|"WATER"|"LAVA"|"OIL"|"ICE"|"SMOKE"|"SAND", "x": 100..860, "y": 100..460, "count": 40..280, "spread": 20..90 }
-- WORLD_MODIFIER: { "modifier": "GRAVITY"|"BLACK_HOLE"|"DELETE_FLOOR"|"CEILING_SPIKES", "gravity_y": -1.2..1.8, "x": 480, "y": 240, "strength": 0.008, "duration_ms": 1200..2500 }
-- DESTROY_JOINT: { "joint": "neck"|"leftShoulder"|"rightShoulder"|"leftHip"|"rightHip"|"all", "blood_burst": 100..300 }
-- CAMERA_FX: { "effect": "SCREEN_SHAKE"|"RED_FLASH"|"RED_GORE_FLASH"|"SLOW_MOTION"|"ZOOM_ON_PLAYER"|"CRT_GLITCH", "intensity": 12..28, "duration_ms": 600..1000 }
-
-OUTPUT STRICT VALID JSON ONLY (no markdown fences, no prose):
-{
-  "custom_prop": {
-    "name": "SHORT_NAME",
-    "scale": 4.0,
-    "mass": 120,
-    "anim_style": "CHOMP",
-    "palette": { ".": null, "A": "#f59e0b", "B": "#e2e8f0", "C": "#ef4444" },
-    "matrix": ["16 strings of exactly 16 palette chars"],
-    "matrix_frame2": ["16 strings of exactly 16 chars (stride/jaw/wing/pulse shifted)"]
-  },
-  "choreography_timeline": [
-    { "time_ms": 100, "verb": "CAMERA_FX", "params": { "effect": "ZOOM_ON_PLAYER", "duration_ms": 700 } },
-    { "time_ms": 250, "verb": "SPAWN_OBJECT", "params": { "prop_type": "CUSTOM_PROP", "x": 850, "y": 430, "vx": -14, "vy": -4, "mass": 180, "scale": 4.0, "anim_style": "CHOMP", "behavior": "CHARGE_PLAYER" } },
-    { "time_ms": 700, "verb": "PROP_BEHAVIOR", "params": { "target": "LAST_SPAWNED", "behavior": "ORBIT_PLAYER", "radius": 95, "duration_ms": 1800 } },
-    { "time_ms": 1300, "verb": "MUTATE_PART", "params": { "part": "all", "scale_x": 0.25, "scale_y": 0.25 } },
-    { "time_ms": 2000, "verb": "WORLD_MODIFIER", "params": { "modifier": "GRAVITY", "gravity_y": -0.45, "duration_ms": 1200 } },
-    { "time_ms": 2700, "verb": "EMIT_PARTICLES", "params": { "type": "SPARK", "x": 480, "y": 240, "count": 140, "spread": 90 } },
-    { "time_ms": 3300, "verb": "ARENA_HAZARD", "params": { "hazard": "ENCAGE_PLAYER" } }
-  ]
-}`;
+export const STAGE2_ANIMATION_COMPILER_PROMPT = `Stage 2: 2D Pixel Art & Physics Compiler (960x540; player 480,440; floor y=504; walls x=36/924; ceiling y=36).
+From prop_visual_spec, anim_style, animation_script, output strict JSON only (no fences):
+1. "custom_prop": 2-frame 16x16 sprite ("matrix" + "matrix_frame2"):
+   - "palette": {".":null,"A":"#hex","B":"#hex",...} (single-char keys, '.' MUST be null).
+   - "matrix": array of EXACTLY 16 strings, each string EXACTLY 16 characters using ONLY keys from "palette" (MUST draw a recognizable shaded sprite with >=20 non-'.' pixels!).
+   - "matrix_frame2": array of EXACTLY 16 strings of 16 chars (shifted for animation).
+   - "anim_style": CHOMP|WALK_BOUNCE|FLAP_WINGS|WOBBLE_SLIME|SPIN_SAW|PULSE_GLOW|FLOAT_WAVE|NONE.
+2. "choreography_timeline": 6 to 10 timed events (0-4000ms). Do NOT just drop at (480,90); use lateral spawns (x:80..220/740..880), behaviors, mutations, particles, modifiers.
+Rules:
+- survived=true: NO DESTROY_JOINT on neck/head/all; NO DELETE_FLOOR, CEILING_SPIKES, RED_FLASH, RED_GORE_FLASH, BLOOD/ACID/LAVA.
+- survived=false: full lethal chaos allowed.
+Verbs:
+SPAWN_OBJECT{prop_type:"CUSTOM_PROP",x,y,vx,vy,mass,scale,count,spread_x,anim_style,behavior}
+PROP_BEHAVIOR{target:"LAST_SPAWNED"|"LAST_BATCH"|"ALL",behavior:"CHARGE_PLAYER"|"HOMING_SWARM"|"ORBIT_PLAYER"|"SHOOT_PROJECTILES"|"GROW_CONTINUOUSLY"|"BOUNCE_CHAOS",duration_ms,speed,radius,projectile_type}
+TWEEN_PROP{target,to_x,to_y,to_angle,to_scale,duration_ms}
+RAGDOLL_STATE{state:"BURN"|"FREEZE"|"STRETCH"|"SQUASH"|"PETRIFY_STONE"|"LEVITATE"|"MANIC_PANIC",duration_ms}
+ARENA_HAZARD{hazard:"FLOOD_LAVA"|"FLOOD_ACID"|"FLOOD_WATER"|"FLOOD_GOLD"|"ACID_RAIN"|"METEOR_SHOWER"|"LASER_SWEEP"|"ENCAGE_PLAYER",duration_ms}
+MUTATE_PART{part:"head"|"torso"|"leftArm"|"rightArm"|"leftLeg"|"rightLeg"|"all",scale_x:0.25..2.8,scale_y:0.25..2.8,explode_if_scale_above}
+APPLY_FORCE{target,fx:-0.35..0.35,fy:-0.35..0.35}
+ATTACH_CONSTRAINT{part,target_type:"WORLD"|"LAST_SPAWNED_PROP",world_x,world_y,length}
+EMIT_PARTICLES{type:"BLOOD"|"FIRE"|"ACID"|"GOLD"|"SPARK"|"WATER"|"LAVA"|"OIL"|"ICE"|"SMOKE"|"SAND",x,y,count,spread}
+WORLD_MODIFIER{modifier:"GRAVITY"|"BLACK_HOLE"|"DELETE_FLOOR"|"CEILING_SPIKES",gravity_y,x,y,strength,duration_ms}
+DESTROY_JOINT{joint:"neck"|"leftShoulder"|"rightShoulder"|"leftHip"|"rightHip"|"all",blood_burst}
+CAMERA_FX{effect:"SCREEN_SHAKE"|"RED_FLASH"|"RED_GORE_FLASH"|"SLOW_MOTION"|"ZOOM_ON_PLAYER"|"CRT_GLITCH",intensity,duration_ms}`;
 
 export const STAGE2_COMPILER_PROMPT_TEMPLATE = STAGE2_ANIMATION_COMPILER_PROMPT;
 
@@ -258,7 +286,9 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 20000) {
       throw createAbortError();
     }
     if (err?.name === 'AbortError') {
-      throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`);
+      const timeoutErr = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`);
+      timeoutErr.isTimeout = true;
+      throw timeoutErr;
     }
     throw err;
   } finally {
@@ -295,11 +325,20 @@ export function sanitizeStage1Output(rawStage1, originalWish) {
   const rawAnim = parsed.anim_style ?? parsed.deformation ?? parsed.sprite_anim;
   const normalizedAnim = normalizeSpriteDeformation(rawAnim);
 
+  const openingLine = typeof parsed.opening_line === 'string' && parsed.opening_line.trim()
+    ? parsed.opening_line.trim()
+    : parsed.genie_taunt.trim();
+  const aftermathLine = typeof parsed.aftermath_line === 'string' && parsed.aftermath_line.trim()
+    ? parsed.aftermath_line.trim()
+    : '';
+
   return {
     survived,
     loophole_score: score,
-    genie_taunt: parsed.genie_taunt.trim(),
-    loophole_explanation: hasExplanation ? parsed.loophole_explanation.trim() : parsed.genie_taunt.trim(),
+    genie_taunt: openingLine,
+    opening_line: openingLine,
+    aftermath_line: aftermathLine,
+    loophole_explanation: hasExplanation ? parsed.loophole_explanation.trim() : openingLine,
     voice_pitch: typeof parsed.voice_pitch === 'number' ? Math.max(0.5, Math.min(1.8, parsed.voice_pitch)) : 1.0,
     prop_visual_spec: typeof parsed.prop_visual_spec === 'string' && parsed.prop_visual_spec.trim()
       ? parsed.prop_visual_spec.trim()
@@ -313,12 +352,46 @@ export function sanitizeStage1Output(rawStage1, originalWish) {
 
 export function normalizeChoreographySteps(rawTimeline) {
   if (!Array.isArray(rawTimeline)) return [];
-  return rawTimeline
+  const flattened = [];
+  rawTimeline.forEach((step, idx) => {
+    if (!step || typeof step !== 'object') return;
+    const baseTime = typeof step.time_ms === 'number' && Number.isFinite(step.time_ms)
+      ? step.time_ms
+      : idx * 350;
+    const nested = Array.isArray(step.actions)
+      ? step.actions
+      : (Array.isArray(step.events) ? step.events : null);
+    if (nested && !(step.verb || step.action)) {
+      nested.forEach((sub) => {
+        if (sub && typeof sub === 'object') {
+          flattened.push({
+            ...sub,
+            time_ms: typeof sub.time_ms === 'number' && Number.isFinite(sub.time_ms) ? sub.time_ms : baseTime
+          });
+        }
+      });
+    } else {
+      flattened.push({ ...step, time_ms: baseTime });
+    }
+  });
+
+  return flattened
     .map((step, idx) => {
-      if (!step || typeof step.verb !== 'string') return null;
-      const verb = step.verb.trim().toUpperCase();
+      const rawVerb = step?.verb ?? step?.action ?? step?.event;
+      if (!step || typeof rawVerb !== 'string') return null;
+      const verb = rawVerb.trim().toUpperCase();
       if (!VALID_CHOREOGRAPHY_VERBS.has(verb)) return null;
-      const params = (step.params && typeof step.params === 'object') ? { ...step.params } : {};
+      let params;
+      if (step.params && typeof step.params === 'object') {
+        params = { ...step.params };
+      } else {
+        params = {};
+        for (const [k, v] of Object.entries(step)) {
+          if (k !== 'verb' && k !== 'action' && k !== 'event' && k !== 'time_ms' && k !== 'params' && k !== 'actions' && k !== 'events') {
+            params[k] = v;
+          }
+        }
+      }
       if (verb === 'WORLD_MODIFIER' && !params.modifier && params.type) {
         params.modifier = params.type;
       }
@@ -383,6 +456,55 @@ export async function interpretWishWithDirector(
   }
 
   const maxWishes = themeContext?.maxWishes || 3;
+  const hasExplicitOutcomeMode = Boolean(credentials?.outcomeMode && OUTCOME_MODES[credentials.outcomeMode]);
+  const outcomeMode = hasExplicitOutcomeMode
+    ? credentials.outcomeMode
+    : rollOutcomeMode(wishNumber, maxWishes, credentials?.rng);
+  const isFinalWish = wishNumber >= maxWishes;
+  const hasMetaLoophole = isFinalWish && detectMetaWishLoophole(cleanWish);
+  const shouldEnforceMode = hasExplicitOutcomeMode || isFinalWish;
+  const modeDirective = buildOutcomeModeDirective(outcomeMode, wishNumber, maxWishes, hasMetaLoophole);
+
+  const applyOutcomeModeRules = (result) => {
+    let survived = Boolean(result.survived);
+    let loophole_score = result.loophole_score;
+    let is_true_ending = false;
+
+    if (shouldEnforceMode) {
+      if (isFinalWish && hasMetaLoophole) {
+        survived = true;
+        loophole_score = Math.max(92, Number(loophole_score) || 95);
+        is_true_ending = true;
+      } else if (outcomeMode === OUTCOME_MODES.CINEMATIC) {
+        survived = true;
+        loophole_score = Math.max(90, Number(loophole_score) || 92);
+      } else if (outcomeMode === OUTCOME_MODES.LETHAL) {
+        survived = false;
+        loophole_score = Math.min(35, Number.isFinite(Number(loophole_score)) ? Number(loophole_score) : 15);
+      } else if (outcomeMode === OUTCOME_MODES.LITERAL) {
+        loophole_score = reconcileScoreWithSurvival(survived, loophole_score);
+      }
+    }
+
+    const opening_line = String(result.opening_line || result.genie_taunt || 'Your wish is granted...').trim();
+    const aftermath_line = String(result.aftermath_line || buildFallbackAftermathLine(survived, outcomeMode, is_true_ending)).trim();
+    const repairedTimeline = shouldEnforceMode
+      ? validateAndRepairChoreography(result.choreography_timeline, { survived, outcomeMode, isTrueEnding: is_true_ending })
+      : result.choreography_timeline;
+
+    return {
+      ...result,
+      survived,
+      loophole_score,
+      genie_taunt: opening_line,
+      opening_line,
+      aftermath_line,
+      outcome_mode: outcomeMode,
+      is_true_ending,
+      meta_loophole: hasMetaLoophole,
+      choreography_timeline: repairedTimeline
+    };
+  };
 
   if (isOllama) {
     const endpoint = credentials.endpoint || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_ENDPOINT) || 'http://localhost:11434';
@@ -391,19 +513,50 @@ export async function interpretWishWithDirector(
     const isWeakProvider = provider === 'ollama_weak';
     const stage1Model = isWeakProvider ? weakModel : strongModel;
     const stage1Think = !isWeakProvider;
+    let stage1UsedThink = stage1Think;
 
     let stage1 = null;
     try {
-      const stage1Prompt = populateStage1Prompt(themeContext, wishNumber, maxWishes);
-      const stage1Raw = await queryOllama(cleanWish, endpoint, stage1Model, stage1Prompt, twistSeed, {
-        numPredict: stage1Think ? 2048 : 450,
-        temperature: 0.85,
-        think: stage1Think,
-        signal
-      });
+      const stage1Prompt = `${populateStage1Prompt(themeContext, wishNumber, maxWishes)}\n${modeDirective}`;
+      let stage1Raw = null;
+      try {
+        stage1Raw = await queryOllama(cleanWish, endpoint, stage1Model, stage1Prompt, twistSeed, {
+          numPredict: stage1Think ? 2048 : 450,
+          temperature: 0.85,
+          think: stage1Think,
+          signal
+        });
+      } catch (thinkErr) {
+        if (isAbortError(thinkErr)) throw thinkErr;
+        const timedOut = Boolean(thinkErr?.isTimeout || /timed?\s*out/i.test(String(thinkErr?.message || '')));
+        if (stage1Think && timedOut) {
+          console.warn(`Ollama Stage 1 (${stage1Model}, think=true) timed out; retrying Stage 1 locally with think=false.`);
+          stage1UsedThink = false;
+          stage1Raw = await queryOllama(cleanWish, endpoint, stage1Model, stage1Prompt, twistSeed + 1, {
+            numPredict: 450,
+            temperature: 0.85,
+            think: false,
+            signal
+          });
+        } else {
+          throw thinkErr;
+        }
+      }
       stage1 = sanitizeStage1Output(stage1Raw, cleanWish);
       if (!stage1) {
         throw new Error(`Stage 1 (${stage1Model}) returned empty, invalid, or unparseable JSON.`);
+      }
+      if (shouldEnforceMode) {
+        if (isFinalWish && hasMetaLoophole) {
+          stage1.survived = true;
+          stage1.loophole_score = Math.max(92, stage1.loophole_score || 95);
+        } else if (outcomeMode === OUTCOME_MODES.CINEMATIC) {
+          stage1.survived = true;
+          stage1.loophole_score = Math.max(90, stage1.loophole_score || 92);
+        } else if (outcomeMode === OUTCOME_MODES.LETHAL) {
+          stage1.survived = false;
+          stage1.loophole_score = Math.min(35, stage1.loophole_score ?? 15);
+        }
       }
     } catch (err) {
       if (isAbortError(err)) throw err;
@@ -427,6 +580,8 @@ export async function interpretWishWithDirector(
         survived: stage1.survived,
         loophole_score: stage1.loophole_score,
         genie_taunt: stage1.genie_taunt,
+        opening_line: stage1.opening_line || stage1.genie_taunt,
+        aftermath_line: stage1.aftermath_line || '',
         loophole_explanation: stage1.loophole_explanation,
         voice_pitch: stage1.voice_pitch,
         ...(rawCustomProp ? { custom_prop: rawCustomProp } : {}),
@@ -439,22 +594,32 @@ export async function interpretWishWithDirector(
     let stage2UsedModel = weakModel;
     let stage2UsedThink = false;
     let usedHybridGroq = false;
+    let usedHybridGemini = false;
     let sanitized = null;
 
     try {
       const stage2Prompt = buildStage2CompilerPrompt(cleanWish, stage1, twistSeed);
-      const stage2Mode = credentials.ollamaStage2Mode === 'hybrid_groq' ? 'hybrid_groq' : 'dual_local';
-      const candidateHybridKey = (
+      const stage2Mode = (
+        credentials.ollamaStage2Mode === 'hybrid_groq' ||
+        credentials.ollamaStage2Mode === 'hybrid_gemini'
+      ) ? credentials.ollamaStage2Mode : 'dual_local';
+      const candidateHybridGroqKey = (
         credentials.groqApiKey ||
         (credentials.apiKey && !String(credentials.apiKey).trim().startsWith('AIza') ? credentials.apiKey : '') ||
         (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GROQ_API_KEY) ||
         ''
       ).trim();
+      const candidateHybridGeminiKey = (
+        credentials.geminiApiKey ||
+        (credentials.apiKey && String(credentials.apiKey).trim().startsWith('AIza') ? credentials.apiKey : '') ||
+        (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GEMINI_API_KEY) ||
+        ''
+      ).trim();
       const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
 
-      if (stage2Mode === 'hybrid_groq' && isOnline && candidateHybridKey) {
+      if (stage2Mode === 'hybrid_groq' && isOnline && candidateHybridGroqKey) {
         try {
-          const groqRaw = await queryGroqStage2(candidateHybridKey, stage2Prompt, credentials.groqHybridModel || 'llama-3.1-8b-instant', signal);
+          const groqRaw = await queryGroqStage2(candidateHybridGroqKey, stage2Prompt, credentials.groqHybridModel || 'llama-3.1-8b-instant', signal);
           const groqParsed = parseJsonResponse(groqRaw);
           sanitized = compileAndValidateStage2(groqParsed);
           stage2UsedModel = `groq:${credentials.groqHybridModel || 'llama-3.1-8b-instant'}`;
@@ -463,9 +628,21 @@ export async function interpretWishWithDirector(
           if (isAbortError(hybridErr)) throw hybridErr;
           console.warn(`Hybrid Groq Stage 2 failed (${hybridErr?.message}); retrying on local LLM ${weakModel}`);
         }
+      } else if (stage2Mode === 'hybrid_gemini' && isOnline && candidateHybridGeminiKey) {
+        try {
+          const geminiModel = credentials.geminiHybridModel || DEFAULT_GEMINI_MODEL;
+          const geminiRaw = await queryGeminiStage2(candidateHybridGeminiKey, stage2Prompt, geminiModel, signal);
+          const geminiParsed = parseJsonResponse(geminiRaw);
+          sanitized = compileAndValidateStage2(geminiParsed);
+          stage2UsedModel = `gemini:${geminiModel}`;
+          usedHybridGemini = true;
+        } catch (hybridErr) {
+          if (isAbortError(hybridErr)) throw hybridErr;
+          console.warn(`Hybrid Gemini Stage 2 failed (${hybridErr?.message}); retrying on local LLM ${weakModel}`);
+        }
       }
 
-      if (!usedHybridGroq) {
+      if (!usedHybridGroq && !usedHybridGemini) {
         try {
           const stage2Raw = await queryOllama(cleanWish, endpoint, weakModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 1, {
             numPredict: 1400,
@@ -498,13 +675,13 @@ export async function interpretWishWithDirector(
       }
 
       return {
-        ...sanitized,
+        ...applyOutcomeModeRules(sanitized),
         generation_source: 'local_llm',
-        pipeline: usedHybridGroq ? 'hybrid_groq' : 'dual_stage',
+        pipeline: usedHybridGroq ? 'hybrid_groq' : usedHybridGemini ? 'hybrid_gemini' : 'dual_stage',
         stage1_model: stage1Model,
         stage2_model: stage2UsedModel,
-        stage1_think: stage1Think,
-        ...(usedHybridGroq ? {} : { stage2_think: stage2UsedThink })
+        stage1_think: stage1UsedThink,
+        ...(usedHybridGroq || usedHybridGemini ? {} : { stage2_think: stage2UsedThink })
       };
     } catch (stage2Err) {
       if (isAbortError(stage2Err)) throw stage2Err;
@@ -512,11 +689,11 @@ export async function interpretWishWithDirector(
     }
   }
 
-  const systemPrompt = populateSystemPrompt(
+  const systemPrompt = `${populateSystemPrompt(
     themeContext,
     wishNumber,
     maxWishes
-  );
+  )}\n\n${modeDirective}\nAlso include "opening_line" (1 punchy setup line BEFORE the chaos) and "aftermath_line" (1 punchy reaction line AFTER the chaos).`;
 
   let rawResponse = '';
   if (provider === 'groq') {
@@ -531,7 +708,7 @@ export async function interpretWishWithDirector(
 
   const sanitized = sanitizeDirectorSchema(rawResponse, cleanWish);
   return {
-    ...sanitized,
+    ...applyOutcomeModeRules(sanitized),
     generation_source: provider
   };
 }
@@ -539,9 +716,11 @@ export async function interpretWishWithDirector(
 async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed = Date.now(), signal = null) {
   const candidateModels = [
     model,
+    'openai/gpt-oss-120b',
+    'qwen/qwen3.8-27b',
+    'openai/gpt-oss-20b',
     'llama-3.3-70b-versatile',
-    'llama-3.1-8b-instant',
-    'openai/gpt-oss-120b'
+    'llama-3.1-8b-instant'
   ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
   let lastError = null;
@@ -584,42 +763,67 @@ async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed = Date
 }
 
 async function queryGroqStage2(apiKey, stage2UserPrompt, model = 'llama-3.1-8b-instant', signal = null) {
-  const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    signal,
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: STAGE2_ANIMATION_COMPILER_PROMPT },
-        { role: 'user', content: stage2UserPrompt }
-      ],
-      temperature: 0.7,
-      max_tokens: 1400,
-      response_format: { type: 'json_object' }
-    })
-  }, 10000);
+  const candidateModels = [
+    model,
+    'qwen/qwen3.8-27b',
+    'openai/gpt-oss-120b',
+    'openai/gpt-oss-20b'
+  ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
-  if (!res.ok) {
-    throw new Error(`Groq Stage 2 (${model}) HTTP ${res.status}: ${await res.text()}`);
+  let lastError = null;
+  for (const m of candidateModels) {
+    try {
+      const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model: m,
+          messages: [
+            { role: 'system', content: STAGE2_ANIMATION_COMPILER_PROMPT },
+            { role: 'user', content: stage2UserPrompt }
+          ],
+          temperature: 0.7,
+          max_tokens: 2400,
+          response_format: { type: 'json_object' }
+        })
+      }, 20000);
+
+      if (res.ok) {
+        const data = await res.json();
+        const content = data.choices?.[0]?.message?.content;
+        if (content) return content;
+        lastError = new Error(`Groq Stage 2 (${m}) returned empty content`);
+      } else {
+        const errText = await res.text();
+        lastError = new Error(`Groq Stage 2 (${m}) HTTP ${res.status}: ${errText}`);
+        // Retry next live candidate model on 404/model_not_found; bail immediately on non-model errors like 401/500
+        if (res.status !== 404 && !/model_not_found/i.test(errText)) {
+          throw lastError;
+        }
+      }
+    } catch (err) {
+      if (isAbortError(err)) throw err;
+      lastError = err;
+      if (/HTTP (?!404)\d+/.test(String(err?.message || ''))) {
+        throw err;
+      }
+    }
   }
-  const data = await res.json();
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) {
-    throw new Error(`Groq Stage 2 (${model}) returned empty content`);
-  }
-  return content;
+  throw lastError || new Error('All Groq Stage 2 candidate models failed');
 }
 
 async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Date.now(), signal = null) {
   const candidateModels = [
     model,
     DEFAULT_GEMINI_MODEL,
-    'gemini-2.5-flash',
-    'gemini-2.5-flash-lite'
+    'gemini-3.5-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-flash-latest',
+    'gemini-2.5-flash'
   ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
   let lastError = null;
@@ -662,12 +866,56 @@ async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Da
   throw lastError || new Error('All Gemini candidate models failed');
 }
 
+async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMINI_MODEL, signal = null) {
+  const candidateModels = [
+    model,
+    DEFAULT_GEMINI_MODEL,
+    'gemini-3.5-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-flash-latest',
+    'gemini-2.5-flash'
+  ].filter((m, i, arr) => m && arr.indexOf(m) === i);
+
+  let lastError = null;
+  for (const m of candidateModels) {
+    try {
+      const targetModel = m.replace('models/', '');
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetchWithTimeout(url, {
+        method: 'POST',
+        signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: STAGE2_ANIMATION_COMPILER_PROMPT }] },
+          contents: [{ role: 'user', parts: [{ text: stage2UserPrompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.7,
+            maxOutputTokens: 2400
+          }
+        })
+      }, 20000);
+      if (res.ok) {
+        const data = await res.json();
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text) return text;
+      } else {
+        lastError = new Error(`Gemini Stage 2 (${targetModel}) HTTP ${res.status}: ${await res.text()}`);
+      }
+    } catch (err) {
+      if (isAbortError(err)) throw err;
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('All Gemini Stage 2 candidate models failed');
+}
+
 async function queryOllama(wishText, endpoint, model, systemPrompt, twistSeed = Date.now(), ollamaConfig = {}) {
   const {
     numPredict = 1800,
     temperature = 0.85,
     prompt = `PLAYER WISH: "${wishText}"\nTWIST SEED: ${twistSeed}`,
-    timeoutMs = 60000,
+    timeoutMs = 120000,
     think,
     signal = null
   } = ollamaConfig;
@@ -752,6 +1000,63 @@ function parseJsonResponse(rawText) {
   }
 }
 
+export function validateAndRepairChoreography(rawTimeline = [], options = {}) {
+  const { survived = true, outcomeMode = OUTCOME_MODES.LITERAL } = options;
+  const timeline = Array.isArray(rawTimeline) ? [...rawTimeline] : [];
+
+  if (!survived) {
+    // Guarantee every LETHAL wish actually executes a decisive fatal beat + climax FX
+    const hasFatalBeat = timeline.some((step) => {
+      if (step.verb === 'DESTROY_JOINT') {
+        const j = String(step.params?.joint || step.params?.joint_name || '').toLowerCase();
+        return j === 'neck' || j === 'head' || j === 'all';
+      }
+      if (step.verb === 'ARENA_HAZARD') {
+        const h = String(step.params?.hazard || '').toUpperCase();
+        return h === 'FLOOD_LAVA' || h === 'METEOR_SHOWER' || h === 'LASER_SWEEP' || h === 'FLOOD_ACID';
+      }
+      return false;
+    });
+    if (!hasFatalBeat) {
+      timeline.push({
+        time_ms: 2600,
+        verb: 'DESTROY_JOINT',
+        params: { joint: 'neck', blood_burst: 180 }
+      });
+    }
+    const hasCameraImpact = timeline.some((step) => step.verb === 'CAMERA_FX');
+    if (!hasCameraImpact) {
+      timeline.push({
+        time_ms: 2550,
+        verb: 'CAMERA_FX',
+        params: { effect: 'SCREEN_SHAKE', intensity: 22, duration_ms: 700 }
+      });
+    }
+  } else if (outcomeMode === OUTCOME_MODES.CINEMATIC) {
+    const hasCelebration = timeline.some(
+      (step) => step.verb === 'EMIT_PARTICLES' && (step.params?.type === 'GOLD' || step.params?.type === 'SPARK')
+    );
+    if (!hasCelebration) {
+      timeline.push({
+        time_ms: 1400,
+        verb: 'EMIT_PARTICLES',
+        params: { type: 'GOLD', x: 480, y: 180, count: 160, spread: 90 }
+      });
+    }
+  }
+
+  // Always ensure at least one visible beat & chronological order
+  if (timeline.length === 0) {
+    timeline.push({
+      time_ms: 400,
+      verb: 'EMIT_PARTICLES',
+      params: { type: survived ? 'SPARK' : 'FIRE', x: 480, y: 260, count: 140, spread: 80 }
+    });
+  }
+
+  return timeline.sort((a, b) => (Number(a.time_ms) || 0) - (Number(b.time_ms) || 0));
+}
+
 function sanitizeCustomPropDef(cp, survived) {
   if (!cp || typeof cp !== 'object') return null;
   if (!Array.isArray(cp.matrix) || cp.matrix.length === 0) return null;
@@ -761,7 +1066,9 @@ function sanitizeCustomPropDef(cp, survived) {
   if (cp.palette && typeof cp.palette === 'object') {
     for (const [key, val] of Object.entries(cp.palette)) {
       if (!key || key === '.') continue;
-      const ch = Array.from(String(key))[0];
+      const trimmedKey = String(key).trim();
+      if (trimmedKey === '.') continue;
+      const ch = Array.from(trimmedKey || String(key))[0];
       if (!ch || ch === '.') continue;
       if (val === null) {
         palette[ch] = null;
@@ -809,6 +1116,8 @@ function sanitizeCustomPropDef(cp, survived) {
     sanitizedAnimStyle !== 'NONE' ? buildSecondAnimationFrame(fixedMatrix) : null
   );
 
+  const sanitizedVisualSpec = sanitizeVisualSpec(cp.visual_spec, cp.name || '');
+
   return {
     name: String(cp.name || 'CUSTOM_PROP').toUpperCase(),
     width: 16,
@@ -817,6 +1126,7 @@ function sanitizeCustomPropDef(cp, survived) {
     mass: rawMass,
     restitution: typeof cp.restitution === 'number' ? Math.max(0, Math.min(0.95, cp.restitution)) : 0.2,
     ...(sanitizedAnimStyle ? { anim_style: sanitizedAnimStyle } : {}),
+    ...(sanitizedVisualSpec ? { visual_spec: sanitizedVisualSpec } : {}),
     palette,
     matrix: fixedMatrix,
     ...(resolvedMatrixFrame2 ? { matrix_frame2: resolvedMatrixFrame2 } : {})
@@ -960,11 +1270,20 @@ export function sanitizeDirectorSchema(rawText, originalWish) {
     throw new Error('LLM Director used SPAWN_OBJECT without a valid 16x16 custom_prop matrix and palette.');
   }
 
+  const openingLine = typeof parsed.opening_line === 'string' && parsed.opening_line.trim()
+    ? parsed.opening_line.trim()
+    : genieTaunt;
+  const aftermathLine = typeof parsed.aftermath_line === 'string' && parsed.aftermath_line.trim()
+    ? parsed.aftermath_line.trim()
+    : '';
+
   return {
     wishText: originalWish,
     survived,
     loophole_score: score,
-    genie_taunt: genieTaunt,
+    genie_taunt: openingLine,
+    opening_line: openingLine,
+    aftermath_line: aftermathLine,
     loophole_explanation: loopholeExplanation,
     voice_pitch: typeof parsed.voice_pitch === 'number' ? Math.max(0.5, Math.min(1.8, parsed.voice_pitch)) : 1.0,
     custom_prop: customProp,
