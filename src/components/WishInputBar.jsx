@@ -30,11 +30,13 @@ export default function WishInputBar({
   const accentHex = isFinalWish ? '#f43f5e' : (theme?.chamberColors?.accentHex || '#ffd166');
 
   return (
-    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-[95%] sm:w-11/12 max-w-3xl z-40 select-none transition-all duration-300">
+    <div
+      className="relative z-40 shrink-0 w-full px-3 sm:px-5 py-2.5 border-t border-slate-800/90 bg-black/75 backdrop-blur-md flex justify-center select-none transition-all duration-300"
+    >
       {/* Main Bar: Input + Orb Counter + Grant + Reset Controls */}
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 rounded-2xl border-2 backdrop-blur-md shadow-2xl transition-all"
+        className="w-full max-w-4xl flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 rounded-2xl border-2 backdrop-blur-md shadow-2xl transition-all"
         style={{
           backgroundColor: theme?.chamberColors?.bgBottom
             ? `${theme.chamberColors.bgBottom}${isExecuting ? 'cc' : 'f2'}`
@@ -101,7 +103,9 @@ export default function WishInputBar({
                 value={wishInput}
                 onChange={(e) => setWishInput(e.target.value)}
                 placeholder={isFinalWish ? 'Final wish... choose every word wisely.' : 'Make a wish...'}
-                className={`w-full bg-black/55 border rounded-xl px-3 sm:px-4 py-2 text-[11px] sm:text-xs md:text-sm font-pixel text-slate-100 placeholder:text-slate-500 focus:outline-none transition-colors pr-12 ${
+                className={`w-full bg-black/55 border rounded-xl pl-3 sm:pl-4 py-2 text-[11px] sm:text-xs md:text-sm font-pixel text-slate-100 placeholder:text-slate-500 focus:outline-none transition-colors ${
+                  wishInput.length >= 220 ? 'pr-14' : 'pr-3 sm:pr-4'
+                } ${
                   isFinalWish
                     ? 'border-rose-500/50 focus:border-rose-400'
                     : 'border-slate-700/70 focus:border-amber-400'

@@ -836,7 +836,7 @@ export async function interpretWishWithDirector(
         try {
           onProgress?.('Conjuring your curse...');
           const geminiModel = credentials.geminiHybridModel || DEFAULT_GEMINI_MODEL;
-          const geminiRaw = await queryGeminiStage2(candidateHybridGeminiKey, stage2Prompt, geminiModel, signal);
+          const geminiRaw = await queryGeminiStage2(candidateHybridGeminiKey, stage2Prompt, geminiModel, signal, onProgress);
           const geminiParsed = parseJsonResponse(geminiRaw);
           sanitized = compileAndValidateStage2(geminiParsed);
           stage2UsedModel = `gemini:${geminiModel}`;
@@ -908,7 +908,7 @@ export async function interpretWishWithDirector(
     if (provider === 'groq') {
       stage1Raw = await queryGroq(cleanWish, candidateGroqKey || resolvedApiKey, 'llama-3.3-70b-versatile', stage1Prompt, twistSeed, signal);
     } else {
-      stage1Raw = await queryGemini(cleanWish, candidateGeminiKey || resolvedApiKey, DEFAULT_GEMINI_MODEL, stage1Prompt, twistSeed, signal);
+      stage1Raw = await queryGemini(cleanWish, candidateGeminiKey || resolvedApiKey, DEFAULT_GEMINI_MODEL, stage1Prompt, twistSeed, signal, onProgress);
     }
 
     const stage1 = sanitizeStage1Output(stage1Raw, cleanWish);
@@ -939,7 +939,7 @@ export async function interpretWishWithDirector(
       onProgress?.('Sealing the pact...');
       const geminiModel = credentials.geminiHybridModel || DEFAULT_GEMINI_MODEL;
       stage2UsedModel = `gemini:${geminiModel}`;
-      stage2Raw = await queryGeminiStage2(candidateGeminiKey, stage2Prompt, geminiModel, signal);
+      stage2Raw = await queryGeminiStage2(candidateGeminiKey, stage2Prompt, geminiModel, signal, onProgress);
     } else {
       const weakModel = credentials.ollamaWeakModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_WEAK_MODEL) || DEFAULT_OLLAMA_MODEL;
       onProgress?.('Sealing the pact...');
@@ -998,7 +998,7 @@ export async function interpretWishWithDirector(
     rawResponse = await queryGroq(cleanWish, resolvedApiKey, 'llama-3.3-70b-versatile', systemPrompt, twistSeed, signal);
   } else if (provider === 'gemini') {
     onProgress?.('Weaving your wish...');
-    rawResponse = await queryGemini(cleanWish, resolvedApiKey, DEFAULT_GEMINI_MODEL, systemPrompt, twistSeed, signal);
+    rawResponse = await queryGemini(cleanWish, resolvedApiKey, DEFAULT_GEMINI_MODEL, systemPrompt, twistSeed, signal, onProgress);
   }
 
   if (!parseJsonResponse(rawResponse)) {
@@ -1263,7 +1263,19 @@ function describeGeminiInvalidResponse(data) {
   return details.length > 0 ? details.join(', ') : 'no text returned';
 }
 
-async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Date.now(), signal = null) {
+function isGeminiRetryableStatus(status, errText = '') {
+  return (
+    status === 404 ||
+    status === 429 ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    /not_found|overloaded|high demand|try again later/i.test(String(errText || ''))
+  );
+}
+
+async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Date.now(), signal = null, onProgress = null) {
   const candidateModels = [
     model,
     DEFAULT_GEMINI_MODEL,
@@ -1293,13 +1305,17 @@ async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Da
           includeThinking
         })
       })
-    }, 30000, readGroqResponse);
+    }, 20000, readGroqResponse);
   };
 
   let lastError = null;
-  for (const m of candidateModels) {
+  for (let i = 0; i < candidateModels.length; i++) {
+    const m = candidateModels[i];
     try {
       const targetModel = sanitizeGeminiModelId(m);
+      if (i > 0) {
+        onProgress?.(`Retrying on ${targetModel}...`);
+      }
       let res = await sendRequest(targetModel, true);
 
       if (!res.ok) {
@@ -1313,7 +1329,7 @@ async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Da
         if (!res.ok) {
           const safeErr = formatUpstreamError(errText, res.status, res.statusText);
           lastError = new Error(`Gemini model ${targetModel} failed (${res.status}): ${safeErr}`);
-          if (res.status !== 404 && !/not_found/i.test(errText)) {
+          if (!isGeminiRetryableStatus(res.status, errText)) {
             throw lastError;
           }
           continue;
@@ -1330,7 +1346,9 @@ async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Da
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
-      if (/failed \((?!404\))\d+\)/.test(String(err?.message || ''))) {
+      const msg = String(err?.message || '');
+      const statusMatch = msg.match(/failed \((\d+)\)/);
+      if (statusMatch && !isGeminiRetryableStatus(Number(statusMatch[1]), msg)) {
         throw err;
       }
     }
@@ -1339,7 +1357,7 @@ async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Da
   throw lastError || new Error('All Gemini candidate models failed');
 }
 
-async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMINI_MODEL, signal = null) {
+async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMINI_MODEL, signal = null, onProgress = null) {
   const candidateModels = [
     model,
     DEFAULT_GEMINI_MODEL,
@@ -1367,13 +1385,17 @@ async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMIN
           includeThinking
         })
       })
-    }, 20000, readGroqResponse);
+    }, 15000, readGroqResponse);
   };
 
   let lastError = null;
-  for (const m of candidateModels) {
+  for (let i = 0; i < candidateModels.length; i++) {
+    const m = candidateModels[i];
     try {
       const targetModel = sanitizeGeminiModelId(m);
+      if (i > 0) {
+        onProgress?.(`Retrying on ${targetModel}...`);
+      }
       let res = await sendRequest(targetModel, true);
 
       if (!res.ok) {
@@ -1387,7 +1409,7 @@ async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMIN
         if (!res.ok) {
           const safeErr = formatUpstreamError(errText, res.status, res.statusText);
           lastError = new Error(`Gemini Stage 2 (${targetModel}) HTTP ${res.status}: ${safeErr}`);
-          if (res.status !== 404 && !/not_found/i.test(errText)) {
+          if (!isGeminiRetryableStatus(res.status, errText)) {
             throw lastError;
           }
           continue;
@@ -1404,7 +1426,9 @@ async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMIN
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
-      if (/HTTP (?!404)\d+/.test(String(err?.message || ''))) {
+      const msg = String(err?.message || '');
+      const statusMatch = msg.match(/HTTP (\d+)/);
+      if (statusMatch && !isGeminiRetryableStatus(Number(statusMatch[1]), msg)) {
         throw err;
       }
     }

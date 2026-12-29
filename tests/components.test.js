@@ -317,3 +317,29 @@ test('Regression: DialogueBox survival fallback aligns with 50+ threshold', asyn
   assert.match(html, /text-emerald-400/);
   assert.doesNotMatch(html, /text-rose-400/);
 });
+
+test('Regression: DialogueBox renders unclipped shortSpeaker badge and Settings gear aria-label matches title', async () => {
+  const vite = await getVite();
+  const { default: DialogueBox } = await vite.ssrLoadModule('/src/components/DialogueBox.jsx');
+  const { THEME_SETS } = await vite.ssrLoadModule('/src/data/themes.js');
+  const html = renderToStaticMarkup(
+    React.createElement(DialogueBox, {
+      dialogue: {
+        speaker: 'Al-Qadim (Classic Smoke Djinn)',
+        text: 'Speak plainly!',
+        loopholeScore: 100,
+        loopholeExplanation: 'Be careful.',
+        survived: true
+      },
+      theme: THEME_SETS.djinn_classic,
+      resetTrigger: 1
+    })
+  );
+  assert.match(html, /Al-Qadim<\/span>/);
+  assert.match(html, /shrink-0 whitespace-nowrap/);
+
+  const appSrc = await fs.readFile(path.resolve('src/App.jsx'), 'utf8');
+  assert.match(appSrc, /aria-label="LLM Router & Audio Settings"/);
+  assert.match(appSrc, /title="LLM Router & Audio Settings"/);
+  assert.match(appSrc, /<DialogueBox[\s\S]*resetTrigger=\{resetTrigger\}/);
+});

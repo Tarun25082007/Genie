@@ -929,10 +929,10 @@ export default function GameCanvas({
       mCtx.save();
       mCtx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-      // Camera FX: Screen Shake
+      // Camera FX: Screen Shake (seeded PRNG for deterministic replay)
       if (fx.shake > 0) {
-        const sx = (Math.random() - 0.5) * fx.shake;
-        const sy = (Math.random() - 0.5) * fx.shake;
+        const sx = (random() - 0.5) * fx.shake;
+        const sy = (random() - 0.5) * fx.shake;
         mCtx.translate(sx, sy);
       }
 
@@ -951,19 +951,95 @@ export default function GameCanvas({
       mCtx.fillStyle = bgGrad;
       mCtx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-      // Chamber Stone Wall Brickwork
-      mCtx.fillStyle = chamber.brickPrimary;
-      mCtx.fillRect(0, 0, 36, CANVAS_HEIGHT); // Left Wall
-      mCtx.fillRect(CANVAS_WIDTH - 36, 0, 36, CANVAS_HEIGHT); // Right Wall
-      mCtx.fillRect(0, 0, CANVAS_WIDTH, 36); // Ceiling Wall
+      // Subtle Architectural Stone Archways & Chamber Pillars (depth layer)
+      mCtx.save();
+      mCtx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+      [140, 480, 820].forEach((ax) => {
+        mCtx.beginPath();
+        mCtx.moveTo(ax - 72, 504);
+        mCtx.lineTo(ax - 72, 180);
+        mCtx.arc(ax, 180, 72, Math.PI, 0, false);
+        mCtx.lineTo(ax + 72, 504);
+        mCtx.closePath();
+        mCtx.fill();
+        mCtx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+        mCtx.lineWidth = 2;
+        mCtx.stroke();
+      });
+      // Soft radial mysticism halo behind the lamp/genie side
+      const lampHalo = mCtx.createRadialGradient(220, 470, 6, 220, 470, 140);
+      lampHalo.addColorStop(0, (chamber.accentHex || '#ffd166') + '26');
+      lampHalo.addColorStop(1, 'rgba(0,0,0,0)');
+      mCtx.fillStyle = lampHalo;
+      mCtx.beginPath();
+      mCtx.arc(220, 470, 140, 0, Math.PI * 2);
+      mCtx.fill();
+      mCtx.restore();
+
+      // Chamber Stone Wall Brickwork Helper
+      const brickPrimary = chamber.brickPrimary || '#1f1633';
+      const brickSecondary = chamber.brickSecondary || '#2c2046';
+      const drawBrickRect = (bx, by, bw, bh, brickW = 24, brickH = 12) => {
+        mCtx.fillStyle = brickPrimary;
+        mCtx.fillRect(bx, by, bw, bh);
+        const rows = Math.ceil(bh / brickH);
+        for (let r = 0; r < rows; r++) {
+          const py = by + r * brickH;
+          const offset = (r % 2) * (brickW / 2);
+          for (let px = bx - offset; px < bx + bw; px += brickW) {
+            const x0 = Math.max(bx, px);
+            const x1 = Math.min(bx + bw, px + brickW - 1);
+            const y1 = Math.min(by + bh, py + brickH - 1);
+            if (x1 <= x0 || y1 <= py) continue;
+            // Deterministic subtle tone variation per brick cell
+            const hash = ((r * 31 + Math.floor(px / brickW) * 17) & 7);
+            mCtx.fillStyle = hash < 3 ? brickSecondary : hash === 7 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)';
+            mCtx.fillRect(x0 + 1, py + 1, Math.max(0, x1 - x0 - 1), Math.max(0, y1 - py - 1));
+          }
+          // Horizontal mortar line
+          mCtx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+          mCtx.fillRect(bx, py, bw, 1);
+        }
+      };
+
+      drawBrickRect(0, 0, 36, CANVAS_HEIGHT, 18, 12); // Left Wall
+      drawBrickRect(CANVAS_WIDTH - 36, 0, 36, CANVAS_HEIGHT, 18, 12); // Right Wall
+      drawBrickRect(0, 0, CANVAS_WIDTH, 36, 28, 12); // Ceiling Wall
 
       // Floor rendering (respects DELETE_FLOOR modifier)
       if (!mods.deleteFloor) {
-        mCtx.fillRect(0, 504, CANVAS_WIDTH, 36); // Floor Stone Slab
+        drawBrickRect(0, 504, CANVAS_WIDTH, 36, 32, 12); // Floor Stone Slab
+        // Crisp inner bevel trim along playable arena floor top surface (y=504)
+        mCtx.fillStyle = chamber.accentHex ? chamber.accentHex + '44' : 'rgba(255, 209, 102, 0.25)';
+        mCtx.fillRect(36, 504, CANVAS_WIDTH - 72, 2);
       } else {
         // Pit of fire & acid
         mCtx.fillStyle = '#2b0938';
         mCtx.fillRect(0, 504, CANVAS_WIDTH, 36);
+      }
+
+      // Inner Arena Trim Borders
+      mCtx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      mCtx.lineWidth = 1;
+      mCtx.strokeRect(36.5, 36.5, CANVAS_WIDTH - 73, 467);
+
+      // Grounded Contact Shadows under Lamp & Ragdoll
+      if (!mods.deleteFloor) {
+        mCtx.save();
+        mCtx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        mCtx.beginPath();
+        mCtx.ellipse(genie.x, 504, 28, 4.5, 0, 0, Math.PI * 2);
+        mCtx.fill();
+        if (ragdoll?.parts?.torso) {
+          const rx = Math.max(52, Math.min(908, ragdoll.parts.torso.position.x));
+          const heightAboveFloor = Math.max(0, 440 - ragdoll.parts.torso.position.y);
+          const shadowScale = Math.max(0.35, 1 - heightAboveFloor / 360);
+          mCtx.globalAlpha = 0.48 * shadowScale;
+          mCtx.beginPath();
+          mCtx.ellipse(rx, 504, 22 * shadowScale, 4 * shadowScale, 0, 0, Math.PI * 2);
+          mCtx.fill();
+        }
+        mCtx.restore();
       }
 
       // Ceiling Spikes Rendering
@@ -1120,9 +1196,9 @@ export default function GameCanvas({
       // Camera FX: CRT Glitch Slices & Chromatic Shift (screen-space after transform restore)
       if (fx.crtGlitch > 0) {
         for (let g = 0; g < 5; g++) {
-          const sliceY = Math.floor(Math.random() * Math.max(1, CANVAS_HEIGHT - 28));
-          const sliceH = 8 + Math.floor(Math.random() * 20);
-          const shiftX = Math.round((Math.random() - 0.5) * 28 * fx.crtGlitch);
+          const sliceY = Math.floor(random() * Math.max(1, CANVAS_HEIGHT - 28));
+          const sliceH = 8 + Math.floor(random() * 20);
+          const shiftX = Math.round((random() - 0.5) * 28 * fx.crtGlitch);
           mCtx.drawImage(matterCanvas, 0, sliceY, CANVAS_WIDTH, sliceH, shiftX, sliceY, CANVAS_WIDTH, sliceH);
         }
         mCtx.fillStyle = `rgba(0, 245, 212, ${0.12 * fx.crtGlitch})`;
@@ -1461,18 +1537,25 @@ export default function GameCanvas({
     <div
       ref={containerRef}
       onClick={() => audioSynth.unlock()}
-      className="relative w-full h-full flex items-center justify-center overflow-hidden select-none"
-      style={{ backgroundColor: theme?.chamberColors?.brickPrimary || '#000000' }}
+      className="relative w-full h-full flex items-center justify-center overflow-hidden select-none p-1 sm:p-2"
+      style={{
+        containerType: 'size',
+        background: `radial-gradient(ellipse at center, ${theme?.chamberColors?.bgTop || '#171129'}66 0%, #07081200 75%)`
+      }}
     >
       <div
-        className="relative aspect-[960/540] max-w-full max-h-full overflow-hidden"
-        style={{ width: 'min(100%, calc(100vh * 16 / 9))' }}
+        className="relative overflow-hidden rounded-lg border border-slate-800/80 shadow-[0_0_45px_rgba(0,0,0,0.75)]"
+        style={{
+          width: 'min(calc(100cqw - 8px), calc((100cqh - 8px) * 16 / 9))',
+          height: 'min(calc(100cqh - 8px), calc((100cqw - 8px) * 9 / 16))'
+        }}
       >
         <canvas
           ref={matterCanvasRef}
           width={CANVAS_WIDTH}
           height={CANVAS_HEIGHT}
-          className="absolute inset-0 w-full h-full"
+          className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing"
+          aria-label="Interactive physics sandbox arena — drag the ragdoll"
         />
 
         <canvas
@@ -1482,7 +1565,7 @@ export default function GameCanvas({
           className="absolute inset-0 w-full h-full pixel-perfect pointer-events-none"
         />
 
-        <div className="absolute inset-0 scanlines pointer-events-none opacity-30" />
+        <div className="absolute inset-0 scanlines pointer-events-none opacity-25" />
         <div className="absolute inset-0 vignette pointer-events-none" />
       </div>
     </div>

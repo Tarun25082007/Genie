@@ -1356,3 +1356,59 @@ test('Regression: Mixed cloud pre-validates Stage 2 key, hybrid 401 fails fast, 
     globalThis.setTimeout = originalSetTimeout;
   }
 });
+
+test('Regression: Gemini retries next candidate model on HTTP 503 high demand with onProgress updates', async () => {
+  const originalFetch = globalThis.fetch;
+  const requestedModels = [];
+  const progressLabels = [];
+  try {
+    globalThis.fetch = async (url) => {
+      const m = String(url).match(/models\/([^:]+):generateContent/);
+      if (m) requestedModels.push(m[1]);
+      if (requestedModels.length === 1) {
+        return {
+          ok: false,
+          status: 503,
+          statusText: 'Service Unavailable',
+          text: async () => JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } })
+        };
+      }
+      const payload = {
+        candidates: [{
+          content: {
+            parts: [{
+              text: JSON.stringify({
+                survived: true,
+                loophole_score: 72,
+                genie_taunt: 'Quack.',
+                loophole_explanation: 'Rubber ducks bounce everywhere.',
+                voice_pitch: 1.0,
+                choreography_timeline: [
+                  { time_ms: 0, verb: 'EMIT_PARTICLES', params: { type: 'SPARK', x: 480, y: 200, count: 40, spread: 60 } },
+                  { time_ms: 600, verb: 'APPLY_FORCE', params: { target: 'torso', fx: 0, fy: -0.05 } }
+                ]
+              })
+            }]
+          }
+        }]
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => payload,
+        text: async () => JSON.stringify(payload)
+      };
+    };
+
+    const res = await interpretWishWithDirector('I wish for a rain of rubber ducks', 'gemini', {
+      apiKey: 'AIza_test_503',
+      onProgress: (label) => progressLabels.push(label)
+    });
+    assert.equal(res.generation_source, 'gemini');
+    assert.equal(requestedModels[0], 'gemini-3.8-flash');
+    assert.equal(requestedModels[1], 'gemini-3.5-flash');
+    assert.ok(progressLabels.some((l) => /Retrying on gemini-3\.5-flash/i.test(l)));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

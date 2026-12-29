@@ -15,7 +15,15 @@ import {
   MessageSquare
 } from 'lucide-react';
 
-export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceBaseFreq, onDismiss, isExecuting = false, suppressAutoExpand = false }) {
+export default function DialogueBox({
+  dialogue,
+  theme,
+  voiceBaseFreq: propVoiceBaseFreq,
+  onDismiss,
+  isExecuting = false,
+  suppressAutoExpand = false,
+  resetTrigger = 0
+}) {
   const [displayedText, setDisplayedText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [showLegalBreakdown, setShowLegalBreakdown] = useState(false);
@@ -27,6 +35,7 @@ export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceB
   const typingTimerRef = useRef(null);
 
   const speaker = dialogue?.speaker || 'The Genie';
+  const shortSpeaker = speaker.replace(/\s*\([^)]*\)\s*/g, '').trim() || speaker;
   const fullText = dialogue?.text || '';
   const rawScore = Number(dialogue?.loopholeScore);
   const loopholeScore = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, rawScore)) : 95;
@@ -36,6 +45,14 @@ export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceB
   const voicePitch = Number.isFinite(rawPitch) ? Math.max(0.5, Math.min(1.8, rawPitch)) : 1.0;
   const rawBaseFreq = Number(dialogue?.voiceBaseFreq ?? propVoiceBaseFreq ?? theme?.voiceBaseFreq ?? 130);
   const voiceBaseFreq = Number.isFinite(rawBaseFreq) ? Math.max(40, Math.min(600, rawBaseFreq)) : 130;
+
+  // Collapse legal ruling drawer & restore visibility whenever sandbox resets or dialogue changes
+  useEffect(() => {
+    setShowLegalBreakdown(false);
+    if (resetTrigger > 0) {
+      setIsMinimized(false);
+    }
+  }, [resetTrigger, fullText, loopholeExplanation]);
 
   // Auto-collapse and minimize dialogue during active choreography execution
   // so the player gets a 100% unobstructed view of the physics slapstick and animations
@@ -90,8 +107,9 @@ export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceB
 
   const cyclePosition = (e) => {
     e?.stopPropagation();
-    const modes = ['top-right', 'top-center', 'bottom'];
-    const nextIdx = (modes.indexOf(positionMode) + 1) % modes.length;
+    const modes = ['top-right', 'top-center', 'bottom-right'];
+    const current = positionMode === 'bottom' ? 'bottom-right' : positionMode;
+    const nextIdx = (modes.indexOf(current) + 1) % modes.length;
     const nextMode = modes[nextIdx];
     setPositionMode(nextMode);
     safeSetItem('genie_dialogue_pos', nextMode);
@@ -105,24 +123,24 @@ export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceB
     ? '#10b981'
     : '#f59e0b';
 
-  // Coordinate classes based on user position preference (minimized pill always docks top-right to preserve viewport)
+  // Coordinate classes based on user position preference (no left/right transition jitter!)
+  const resolvedPosMode = positionMode === 'bottom' ? 'bottom-right' : positionMode;
   const positionClasses = isMinimized
-    ? 'top-14 right-3 md:right-6 max-w-[calc(100vw-1.5rem)] sm:max-w-sm md:max-w-md'
+    ? 'top-2.5 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm md:max-w-md'
     : ({
-        'top-right': 'top-14 right-3 md:right-6 w-11/12 max-w-md lg:max-w-lg',
-        'top-center': 'top-14 left-1/2 -translate-x-1/2 w-11/12 max-w-xl',
-        'bottom': 'bottom-24 left-1/2 -translate-x-1/2 w-11/12 max-w-xl'
-      }[positionMode] || 'top-14 right-3 md:right-6 w-11/12 max-w-md lg:max-w-lg');
+        'top-right': 'top-2.5 right-3 md:right-4 w-[calc(100%-1.5rem)] max-w-sm lg:max-w-[400px]',
+        'top-center': 'top-2.5 left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-md lg:max-w-lg',
+        'bottom-right': 'bottom-2.5 right-3 md:right-4 w-[calc(100%-1.5rem)] max-w-[300px] sm:max-w-[330px] lg:max-w-[390px]'
+      }[resolvedPosMode] || 'top-2.5 right-3 md:right-4 w-[calc(100%-1.5rem)] max-w-sm lg:max-w-[400px]');
 
-  // Minimized Compact Pill Mode
+  // Minimized Compact Pill Mode (no nested <button> controls)
   if (isMinimized) {
     return (
       <div
-        className={`absolute ${positionClasses} z-30 select-none transition-all duration-300 animate-in fade-in`}
+        className={`absolute ${positionClasses} z-30 select-none animate-in fade-in`}
       >
         <div
-          onClick={() => setIsMinimized(false)}
-          className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border-2 backdrop-blur-md shadow-2xl cursor-pointer hover:brightness-110 transition-all"
+          className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border-2 backdrop-blur-md shadow-2xl transition-opacity"
           style={{
             backgroundColor: theme?.chamberColors?.bgBottom
               ? `${theme.chamberColors.bgBottom}dd`
@@ -131,21 +149,26 @@ export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceB
             boxShadow: `0 0 20px ${theme?.chamberColors?.accentHex ? theme.chamberColors.accentHex + '40' : 'rgba(255,209,102,0.25)'}`
           }}
         >
-          <div className="flex items-center gap-2 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setIsMinimized(false)}
+            aria-label={`Expand dialogue from ${shortSpeaker}`}
+            className="flex-1 min-w-0 flex items-center gap-1.5 text-left hover:brightness-110 transition-all overflow-hidden"
+          >
             <MessageSquare className="w-3.5 h-3.5 shrink-0" style={{ color: theme?.chamberColors?.accentHex || '#ffd166' }} />
             <span
-              className="font-pixel text-[11px] font-bold uppercase truncate"
+              className="font-pixel text-[10px] font-bold uppercase shrink-0 whitespace-nowrap"
               style={{ color: theme?.chamberColors?.accentHex || '#ffd166' }}
             >
-              {speaker}:
+              {shortSpeaker}:
             </span>
-            <span className="font-pixel text-[11px] text-slate-200 truncate">
+            <span className="font-pixel text-[10px] text-slate-200 min-w-0 truncate">
               {(() => {
                 const clean = displayedText.replace(/^["']+|["']+$/g, '');
                 return clean.length > 42 ? `"${clean.slice(0, 42)}..."` : `"${clean}"`;
               })()}
             </span>
-          </div>
+          </button>
 
           <div className="flex items-center gap-1 shrink-0">
             <button
@@ -184,16 +207,16 @@ export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceB
   return (
     <div
       onClick={handleClick}
-      className={`absolute ${positionClasses} z-30 select-none transition-all duration-300`}
+      className={`absolute ${positionClasses} z-30 select-none`}
     >
       <div
-        className="p-3.5 md:p-4 rounded-2xl shadow-2xl border-2 backdrop-blur-md transition-all relative overflow-hidden"
+        className="p-2.5 md:p-3 rounded-2xl shadow-2xl border-2 backdrop-blur-md transition-all relative overflow-hidden"
         style={{
           backgroundColor: theme?.chamberColors?.bgBottom
             ? `${theme.chamberColors.bgBottom}${isExecuting ? 'd0' : 'e8'}`
             : isExecuting ? 'rgba(15, 19, 37, 0.82)' : 'rgba(15, 19, 37, 0.94)',
           borderColor: theme?.chamberColors?.accentHex || '#ffd166',
-          boxShadow: `0 0 30px ${theme?.chamberColors?.accentHex ? theme.chamberColors.accentHex + '33' : 'rgba(255,209,102,0.2)'}`
+          boxShadow: `0 0 26px ${theme?.chamberColors?.accentHex ? theme.chamberColors.accentHex + '33' : 'rgba(255,209,102,0.2)'}`
         }}
       >
         {/* Subtle accent corner glow */}
@@ -202,52 +225,38 @@ export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceB
           style={{ backgroundColor: theme?.chamberColors?.accentHex || '#ffd166' }}
         />
 
-        {/* Header Bar: Speaker, Airtight Score, Controls */}
-        <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-slate-700/60 gap-1.5 flex-wrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span
-              className="font-pixel text-[11px] font-bold tracking-wider uppercase px-2 py-0.5 rounded bg-black/60 border"
-              style={{
-                color: theme?.chamberColors?.accentHex || '#ffd166',
-                borderColor: theme?.chamberColors?.accentHex || '#ffd166'
-              }}
-            >
-              {speaker}
-            </span>
-
-            {/* Loophole Meter Tag */}
-            <div
-              className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-pixel font-bold bg-black/40 border"
-              style={{ color: scoreColor, borderColor: scoreColor + '66' }}
-              title="Cosmic loophole & airtightness rating"
-            >
-              {survived ? (
-                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-              ) : (
-                <ShieldAlert className="w-3 h-3 text-rose-400" />
-              )}
-              <span>AIRTIGHT: {loopholeScore}/100</span>
-            </div>
-          </div>
+        {/* Header Row 1: Speaker Badge (unclipped) + Action Controls */}
+        <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+          <span
+            className="font-pixel text-[10px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded bg-black/60 border shrink-0 whitespace-nowrap"
+            style={{
+              color: theme?.chamberColors?.accentHex || '#ffd166',
+              borderColor: theme?.chamberColors?.accentHex || '#ffd166'
+            }}
+            title={speaker}
+          >
+            {shortSpeaker}
+          </span>
 
           {/* Action Icons: Legal Toggle, Position Switcher, Minimize, Close */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0 ml-auto">
             {loopholeExplanation && (
               <button
                 type="button"
+                aria-label={showLegalBreakdown ? 'Hide legal ruling' : 'View legal ruling'}
                 onClick={(e) => {
                   e.stopPropagation();
                   setShowLegalBreakdown(!showLegalBreakdown);
                 }}
-                title={showLegalBreakdown ? "Hide Legal Ruling" : "View Legal Ruling"}
-                className="flex items-center gap-1 text-[10px] font-pixel text-slate-300 hover:text-white bg-slate-800/80 px-1.5 py-0.5 rounded border border-slate-700 transition-colors"
+                title={showLegalBreakdown ? 'Hide Legal Ruling' : 'View Legal Ruling'}
+                className="flex items-center gap-1 text-[9px] font-pixel text-slate-300 hover:text-white bg-slate-800/80 px-1.5 py-0.5 rounded border border-slate-700 transition-colors"
               >
-                <Scale className="w-3 h-3 text-amber-400" />
-                <span className="hidden sm:inline">RULING</span>
+                <Scale className="w-3 h-3 text-amber-400 shrink-0" />
+                <span className="hidden md:inline">RULING</span>
                 {showLegalBreakdown ? (
-                  <ChevronUp className="w-3 h-3" />
+                  <ChevronUp className="w-3 h-3 shrink-0" />
                 ) : (
-                  <ChevronDown className="w-3 h-3" />
+                  <ChevronDown className="w-3 h-3 shrink-0" />
                 )}
               </button>
             )}
@@ -256,8 +265,8 @@ export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceB
             <button
               type="button"
               onClick={cyclePosition}
-              aria-label={`Cycle dialogue dock position (${positionMode})`}
-              title={`Dock Position: ${positionMode.toUpperCase()} (Click to cycle)`}
+              aria-label={`Cycle dialogue dock position (${resolvedPosMode})`}
+              title={`Dock Position: ${resolvedPosMode.toUpperCase()} (Click to cycle)`}
               className="p-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white transition-colors"
             >
               <Compass className="w-3 h-3" />
@@ -295,22 +304,36 @@ export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceB
           </div>
         </div>
 
-        {/* Loophole Meter Visual Progress Bar */}
-        <div className="w-full h-1 bg-black/60 rounded-full overflow-hidden mb-2.5 border border-slate-800">
+        {/* Status Row 2: Compact Airtight Score + Visual Progress Bar */}
+        <div className="flex items-center gap-2 mb-2 pb-1.5 border-b border-slate-700/60">
           <div
-            className="h-full transition-all duration-500 rounded-full"
-            style={{
-              width: `${Math.max(0, Math.min(100, Number(loopholeScore) || 0))}%`,
-              backgroundColor: scoreColor,
-              boxShadow: `0 0 8px ${scoreColor}`
-            }}
-          />
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-pixel font-bold bg-black/40 border shrink-0 whitespace-nowrap"
+            style={{ color: scoreColor, borderColor: scoreColor + '66' }}
+            title="Cosmic loophole & airtightness rating"
+          >
+            {survived ? (
+              <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+            ) : (
+              <ShieldAlert className="w-2.5 h-2.5 text-rose-400 shrink-0" />
+            )}
+            <span>AIRTIGHT: {loopholeScore}/100</span>
+          </div>
+          <div className="flex-1 min-w-[2.5rem] h-1.5 bg-black/60 rounded-full overflow-hidden border border-slate-800">
+            <div
+              className="h-full transition-all duration-500 rounded-full"
+              style={{
+                width: `${Math.max(0, Math.min(100, Number(loopholeScore) || 0))}%`,
+                backgroundColor: scoreColor,
+                boxShadow: `0 0 8px ${scoreColor}`
+              }}
+            />
+          </div>
         </div>
 
         {/* Main Dialogue Text */}
-        <p className="font-pixel text-xs md:text-sm leading-relaxed text-slate-100 min-h-[38px]">
+        <p className="font-pixel text-[11px] leading-relaxed text-slate-100 min-h-[32px]">
           {displayedText}
-          {isTyping && <span className="inline-block w-1.5 h-3.5 bg-amber-400 ml-1 animate-pulse" />}
+          {isTyping && <span className="inline-block w-1.5 h-3 bg-amber-400 ml-1 animate-pulse" />}
         </p>
 
         {/* Legal Explanation Drawer */}

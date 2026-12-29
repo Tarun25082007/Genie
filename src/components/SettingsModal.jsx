@@ -9,7 +9,7 @@ import {
   safeSetSessionItem,
   safeRemoveSessionItem
 } from '../utils/safeStorage';
-import { Settings, Volume2, Cpu, Key, CheckCircle2, AlertCircle, Loader2, X, Terminal, ExternalLink, Zap } from 'lucide-react';
+import { Settings, Volume2, Cpu, Key, CheckCircle2, AlertCircle, Loader2, X, Terminal, ExternalLink } from 'lucide-react';
 
 const ALLOWED_PROVIDERS = new Set(['ollama_weak', 'groq', 'gemini']);
 const ALLOWED_STAGE2_PROVIDERS = new Set(['ollama_weak', 'groq', 'gemini']);
@@ -271,22 +271,22 @@ export default function SettingsModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-2xl border-2 p-5 shadow-2xl max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-xl rounded-2xl border-2 shadow-2xl max-h-[88vh] flex flex-col overflow-hidden"
         style={{
           backgroundColor: bg,
           borderColor: accent,
           boxShadow: `0 0 35px ${accent}44`
         }}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-700/60">
-          <div className="flex items-center gap-2">
-            <Settings className="w-5 h-5" style={{ color: accent }} />
-            <div>
-              <h2 className="font-pixel text-sm md:text-base font-bold text-slate-100 uppercase">
+        {/* Header (pinned — never clips border glow on scroll) */}
+        <div className="shrink-0 flex items-center justify-between gap-2 px-5 pt-4 pb-3 border-b border-slate-700/60">
+          <div className="flex items-center gap-2 min-w-0">
+            <Settings className="w-5 h-5 shrink-0" style={{ color: accent }} />
+            <div className="min-w-0">
+              <h2 className="font-pixel text-xs sm:text-sm md:text-base font-bold text-slate-100 uppercase leading-tight">
                 ENGINE & DIRECTOR SETTINGS
               </h2>
-              <p className="text-[11px] text-slate-400 font-pixel">
+              <p className="text-[10px] text-slate-400 font-pixel">
                 Multi-provider LLM director & retro audio synthesizer
               </p>
             </div>
@@ -298,20 +298,21 @@ export default function SettingsModal({
               audioSynth.playButton();
               onClose();
             }}
-            className="p-1 rounded-lg bg-black/40 hover:bg-black/60 border border-slate-700 text-slate-400 hover:text-white"
+            className="shrink-0 p-1 rounded-lg bg-black/40 hover:bg-black/60 border border-slate-700 text-slate-400 hover:text-white"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="space-y-4 text-xs font-pixel">
+        {/* Scrollable Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3.5 space-y-3.5 text-xs font-pixel">
           {/* 1. Multi-Provider LLM Director Router (2-Row Pipeline) */}
-          <div className="p-3.5 rounded-xl bg-black/40 border border-slate-800 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-amber-300 flex items-center gap-1.5">
-                <Cpu className="w-4 h-4" /> LLM DIRECTOR ROUTER
+          <div className="p-3 rounded-xl bg-black/40 border border-slate-800 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-amber-300 flex items-center gap-1.5 whitespace-nowrap">
+                <Cpu className="w-4 h-4 shrink-0" /> LLM DIRECTOR ROUTER
               </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono truncate">
+              <span className="text-[9px] sm:text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono whitespace-nowrap shrink-0">
                 {provider === stage2Provider
                   ? `SINGLE: ${labelForStage1(provider)}`
                   : `${labelForStage1(provider).toUpperCase()} → ${labelForStage2(stage2Provider).toUpperCase()}`}
@@ -406,8 +407,9 @@ export default function SettingsModal({
                   <span className="text-[10px] text-slate-400 font-mono">100% Offline</span>
                 </div>
                 <div>
-                  <label className="text-slate-300 block mb-1">Ollama Endpoint URL:</label>
+                  <label htmlFor="ollama-endpoint-url" className="text-slate-300 block mb-1">Ollama Endpoint URL:</label>
                   <input
+                    id="ollama-endpoint-url"
                     type="text"
                     placeholder="http://localhost:11434"
                     value={creds.endpoint ?? 'http://localhost:11434'}
@@ -418,10 +420,11 @@ export default function SettingsModal({
                 {needsOllamaWeak && (
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-slate-300">Local Model Name (Ollama):</label>
+                      <label htmlFor="ollama-weak-model" className="text-slate-300">Local Model Name (Ollama):</label>
                       <span className="text-[10px] text-emerald-400 font-mono">think: false</span>
                     </div>
                     <input
+                      id="ollama-weak-model"
                       type="text"
                       placeholder={DEFAULT_OLLAMA_MODEL}
                       value={creds.ollamaWeakModel ?? DEFAULT_OLLAMA_MODEL}
@@ -435,15 +438,16 @@ export default function SettingsModal({
 
             {needsGroqKey && (
               <div className="space-y-2 pt-1 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-amber-300 font-bold text-[11px]">GROQ CLOUD API KEY</span>
                   <a
                     href="https://console.groq.com/keys"
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[10px] text-amber-400 underline hover:text-amber-300 flex items-center gap-1"
+                    className="text-[10px] text-amber-400 underline hover:text-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
                   >
-                    Get Free Key <ExternalLink className="w-2.5 h-2.5" />
+                    <span>Get Free Key</span>
+                    <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                   </a>
                 </div>
                 <label htmlFor="hybrid-groq-api-key" className="text-slate-300 block text-[11px]">
@@ -469,15 +473,16 @@ export default function SettingsModal({
 
             {needsGeminiKey && (
               <div className="space-y-2 pt-1 bg-black/30 p-2.5 rounded-lg border border-slate-800/80">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-amber-300 font-bold text-[11px]">GOOGLE GEMINI API KEY</span>
                   <a
                     href="https://aistudio.google.com/app/apikey"
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[10px] text-amber-400 underline hover:text-amber-300 flex items-center gap-1"
+                    className="text-[10px] text-amber-400 underline hover:text-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
                   >
-                    Get Free Key <ExternalLink className="w-2.5 h-2.5" />
+                    <span>Get Free Key</span>
+                    <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                   </a>
                 </div>
                 <label htmlFor="hybrid-gemini-api-key" className="text-slate-300 block text-[11px]">
@@ -502,32 +507,40 @@ export default function SettingsModal({
             )}
 
             {/* BYOK Storage Preference: Opt-in Remember on This Device */}
-            <div className="pt-2 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2">
-              <label className="flex items-center gap-2 text-[10px] text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={Boolean(settings.rememberApiKeys)}
-                  onChange={(e) => handleToggleRememberKeys(e.target.checked)}
-                  className="accent-amber-400 rounded cursor-pointer"
-                />
-                <span>
-                  Remember my API keys on this device{' '}
-                  <span className="text-slate-500 font-mono">
-                    ({settings.rememberApiKeys ? 'localStorage' : 'this tab only'})
+            {(needsGroqKey || needsGeminiKey || creds.groqApiKey || creds.geminiApiKey || creds.apiKey) && (
+              <div className="pt-2 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2">
+                {(needsGroqKey || needsGeminiKey) ? (
+                  <label className="flex items-center gap-2 text-[10px] text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.rememberApiKeys)}
+                      onChange={(e) => handleToggleRememberKeys(e.target.checked)}
+                      className="accent-amber-400 rounded cursor-pointer"
+                    />
+                    <span>
+                      Remember my API keys on this device{' '}
+                      <span className="text-slate-500 font-mono">
+                        ({settings.rememberApiKeys ? 'localStorage' : 'this tab only'})
+                      </span>
+                    </span>
+                  </label>
+                ) : (
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    Saved cloud API keys present
                   </span>
-                </span>
-              </label>
+                )}
 
-              {(creds.groqApiKey || creds.geminiApiKey || creds.apiKey) && (
-                <button
-                  type="button"
-                  onClick={handleClearSavedKeys}
-                  className="text-[10px] px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 transition-colors"
-                >
-                  Clear Saved Keys
-                </button>
-              )}
-            </div>
+                {(creds.groqApiKey || creds.geminiApiKey || creds.apiKey) && (
+                  <button
+                    type="button"
+                    onClick={handleClearSavedKeys}
+                    className="text-[10px] px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 transition-colors shrink-0"
+                  >
+                    Clear Saved Keys
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Connection Tester Button & Status Banner */}
             <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
@@ -563,10 +576,10 @@ export default function SettingsModal({
           </div>
 
           {/* 2. Audio Synthesizer Controls */}
-          <div className="p-3.5 rounded-xl bg-black/40 border border-slate-800 space-y-2.5">
+          <div className="p-3 rounded-xl bg-black/40 border border-slate-800 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-bold text-amber-300 flex items-center gap-1.5">
-                <Volume2 className="w-4 h-4" /> RETRO AUDIO SYNTHESIZER
+                <Volume2 className="w-4 h-4 shrink-0" /> RETRO AUDIO SYNTHESIZER
               </span>
               <button
                 type="button"
@@ -584,10 +597,12 @@ export default function SettingsModal({
             <div className="space-y-2">
               <div>
                 <div className="flex justify-between text-slate-300 mb-1">
-                  <span>Master Volume</span>
+                  <label htmlFor="audio-master-volume">Master Volume</label>
                   <span>{Math.round(settings.masterVolume * 100)}%</span>
                 </div>
                 <input
+                  id="audio-master-volume"
+                  aria-label="Master Volume"
                   type="range"
                   min="0"
                   max="1"
@@ -600,10 +615,12 @@ export default function SettingsModal({
 
               <div>
                 <div className="flex justify-between text-slate-300 mb-1">
-                  <span>SFX Synth Volume</span>
+                  <label htmlFor="audio-sfx-volume">SFX Synth Volume</label>
                   <span>{Math.round(settings.sfxVolume * 100)}%</span>
                 </div>
                 <input
+                  id="audio-sfx-volume"
+                  aria-label="SFX Synth Volume"
                   type="range"
                   min="0"
                   max="1"
@@ -616,10 +633,12 @@ export default function SettingsModal({
 
               <div>
                 <div className="flex justify-between text-slate-300 mb-1">
-                  <span>Ambient Scale Drone</span>
+                  <label htmlFor="audio-ambient-volume">Ambient Scale Drone</label>
                   <span>{Math.round(settings.ambientVolume * 100)}%</span>
                 </div>
                 <input
+                  id="audio-ambient-volume"
+                  aria-label="Ambient Scale Drone"
                   type="range"
                   min="0"
                   max="1"
@@ -633,8 +652,8 @@ export default function SettingsModal({
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="mt-4 pt-3 border-t border-slate-700/60 flex justify-end">
+        {/* Pinned Footer */}
+        <div className="shrink-0 px-5 py-3 border-t border-slate-700/60 bg-black/25 flex justify-end">
           <button
             type="button"
             onClick={() => {

@@ -620,11 +620,16 @@ export default function App() {
   const weakModelDisplay = settings.credentials?.ollamaWeakModel || DEFAULT_OLLAMA_MODEL;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-black text-slate-100 flex flex-col font-pixel select-none">
+    <div
+      className="relative w-screen h-screen overflow-hidden text-slate-100 flex flex-col font-pixel select-none"
+      style={{
+        background: `radial-gradient(ellipse at 50% 45%, ${theme.chamberColors.bgTop || '#1b1433'} 0%, #090b16 70%, #04050b 100%)`
+      }}
+    >
       {/* ======================================================== */}
-      {/* TOP HUD BAR & CONTROLS                                   */}
+      {/* TOP HUD BAR & CONTROLS (normal flow — never overlaps)    */}
       {/* ======================================================== */}
-      <header className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between gap-2 px-3 md:px-5 py-2.5 bg-black/60 backdrop-blur-md border-b border-slate-800">
+      <header className="relative z-30 shrink-0 flex items-center justify-between gap-2 px-3 md:px-5 py-2 bg-black/75 backdrop-blur-md border-b border-slate-800/90">
         {/* Title & Brand */}
         <div className="flex items-center gap-2 min-w-0">
           <div
@@ -649,10 +654,11 @@ export default function App() {
           {survivedWishesCount > 0 && (
             <span
               title={`Consecutive wishes survived in current run: ${survivedWishesCount}/${maxWishes}`}
-              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold shrink-0"
             >
               <CheckCircle2 className="w-3 h-3 shrink-0" />
-              <span>STREAK {survivedWishesCount}/{maxWishes}</span>
+              <span className="hidden sm:inline">STREAK </span>
+              <span>{survivedWishesCount}/{maxWishes}</span>
             </span>
           )}
 
@@ -708,8 +714,8 @@ export default function App() {
               audioSynth.playButton();
               setIsSettingsModalOpen(true);
             }}
-            aria-label="Open LLM router and physics settings"
-            title="LLM Router & Physics Settings"
+            aria-label="LLM Router & Audio Settings"
+            title="LLM Router & Audio Settings"
             className="p-1.5 rounded-xl bg-black/40 hover:bg-black/60 border border-slate-800 text-slate-300 hover:text-white transition-colors"
           >
             <SettingsIcon className="w-4 h-4" />
@@ -730,7 +736,7 @@ export default function App() {
       {/* ======================================================== */}
       {/* MAIN VIEWPORT: DUAL-LAYER 960x540 CANVAS                 */}
       {/* ======================================================== */}
-      <main className="flex-1 w-full h-full relative flex items-center justify-center overflow-hidden">
+      <main className="flex-1 min-h-0 w-full relative flex items-center justify-center overflow-hidden">
         <GameCanvas
           theme={theme}
           settings={settings}
@@ -748,18 +754,7 @@ export default function App() {
           onDismiss={() => setCurrentDialogue(null)}
           isExecuting={isExecuting}
           suppressAutoExpand={Boolean(activeCertificate && !isCertificateMinimized)}
-        />
-
-        {/* Wish Input Bar Overlay */}
-        <WishInputBar
-          onMakeWish={handleMakeWish}
-          onResetSandbox={handleResetSandbox}
-          isExecuting={isExecuting}
-          executionLabel={isWaitingForLlm ? `${executionStageLabel || 'Weaving your wish...'} (${executionElapsedSec}s)` : ''}
-          onCancelWish={isWaitingForLlm ? handleCancelWish : undefined}
-          theme={theme}
-          wishNumber={wishNumber}
-          maxWishes={maxWishes}
+          resetTrigger={resetTrigger}
         />
 
         {/* ======================================================== */}
@@ -769,7 +764,7 @@ export default function App() {
           isCertificateMinimized ? (
             <div
               key="certificate-pill-wrapper"
-              className="fixed bottom-[6.25rem] inset-x-0 z-50 flex justify-center px-3 pointer-events-none select-none"
+              className="absolute bottom-3 inset-x-0 z-50 flex justify-center px-3 pointer-events-none select-none"
             >
               <div
                 className="pointer-events-auto flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 rounded-2xl border-2 backdrop-blur-md shadow-2xl animate-in slide-in-from-bottom duration-200 max-w-full"
@@ -823,11 +818,11 @@ export default function App() {
               aria-modal="true"
               aria-label="Wish Outcome Certificate"
               onClick={() => setIsCertificateMinimized(true)}
-              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm select-none animate-in fade-in zoom-in-95 duration-200"
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm select-none animate-in fade-in zoom-in-95 duration-200"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-lg rounded-2xl border-2 p-5 md:p-6 shadow-2xl relative max-h-[92vh] overflow-y-auto"
+                className="w-full max-w-lg rounded-2xl border-2 shadow-2xl relative max-h-[88vh] flex flex-col overflow-hidden"
                 style={{
                   backgroundColor: theme.chamberColors.bgBottom ? `${theme.chamberColors.bgBottom}f6` : '#0f1325f6',
                   borderColor: theme.chamberColors.accentHex,
@@ -835,7 +830,7 @@ export default function App() {
                 }}
               >
                 {/* Header Controls: View Arena (Minimize) & Close */}
-                <div className="flex items-center justify-end gap-1.5 mb-2">
+                <div className="shrink-0 flex items-center justify-end gap-1.5 px-5 pt-4 pb-2">
                   <button
                     type="button"
                     onClick={() => setIsCertificateMinimized(true)}
@@ -857,105 +852,100 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Seal */}
-                <div className="flex flex-col items-center text-center pb-3 mb-3 border-b border-slate-700/60">
-                  <div
-                    className="w-12 h-12 md:w-14 md:h-14 rounded-full p-2 border-2 flex items-center justify-center mb-2 bg-black/60"
-                    style={{ borderColor: theme.chamberColors.accentHex }}
-                  >
-                    {activeCertificate.survived ? (
-                      <CheckCircle2 className="w-7 h-7 text-emerald-400" />
-                    ) : (
-                      <Award className="w-7 h-7" style={{ color: theme.chamberColors.accentHex }} />
+                {/* Scrollable Body */}
+                <div className="flex-1 min-h-0 overflow-y-auto px-5 md:px-6 pb-3">
+                  {/* Seal */}
+                  <div className="flex flex-col items-center text-center pb-3 mb-3 border-b border-slate-700/60">
+                    <div
+                      className="w-12 h-12 md:w-14 md:h-14 rounded-full p-2 border-2 flex items-center justify-center mb-2 bg-black/60"
+                      style={{ borderColor: theme.chamberColors.accentHex }}
+                    >
+                      {activeCertificate.survived ? (
+                        <CheckCircle2 className="w-7 h-7 text-emerald-400" />
+                      ) : (
+                        <Award className="w-7 h-7" style={{ color: theme.chamberColors.accentHex }} />
+                      )}
+                    </div>
+                    <span className="text-[10px] tracking-widest uppercase font-bold text-slate-400">
+                      {customization?.genie?.role || theme.role}
+                    </span>
+                    <h2 className="text-base md:text-lg font-bold text-slate-100 mt-1 uppercase">
+                      {activeCertificate.is_true_ending
+                        ? 'TRUE ENDING — CURSE BROKEN!'
+                        : activeCertificate.survived
+                        ? (activeCertificate.outcome_mode === 'CINEMATIC' ? 'MOVIE MIRACLE — YOU SURVIVED!' : 'WISH GRANTED LITERALLY — YOU SURVIVED!')
+                        : 'WISH GRANTED LITERALLY — YOU DIED'}
+                    </h2>
+                    {activeCertificate.outcome_mode && (
+                      <span className={`mt-1.5 text-[10px] px-2.5 py-0.5 rounded-full border font-bold tracking-wider uppercase ${
+                        activeCertificate.is_true_ending
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                          : activeCertificate.outcome_mode === 'CINEMATIC'
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                          : activeCertificate.outcome_mode === 'LETHAL'
+                          ? 'bg-rose-500/20 border-rose-500 text-rose-200'
+                          : 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                      }`}>
+                        {activeCertificate.is_true_ending
+                          ? '👑 TRUE ENDING'
+                          : activeCertificate.outcome_mode === 'CINEMATIC'
+                          ? '🎬 10% MOVIE MIRACLE'
+                          : activeCertificate.outcome_mode === 'LETHAL'
+                          ? '💀 LETHAL PAW'
+                          : '⚖️ 80% LITERAL TWIST'}
+                      </span>
                     )}
                   </div>
-                  <span className="text-[10px] tracking-widest uppercase font-bold text-slate-400">
-                    {customization?.genie?.role || theme.role}
-                  </span>
-                  <h2 className="text-base md:text-lg font-bold text-slate-100 mt-1 uppercase">
-                    {activeCertificate.is_true_ending
-                      ? 'TRUE ENDING — CURSE BROKEN!'
-                      : activeCertificate.survived
-                      ? (activeCertificate.outcome_mode === 'CINEMATIC' ? 'MOVIE MIRACLE — YOU SURVIVED!' : 'WISH GRANTED LITERALLY — YOU SURVIVED!')
-                      : 'WISH GRANTED LITERALLY — YOU DIED'}
-                  </h2>
-                  {activeCertificate.outcome_mode && (
-                    <span className={`mt-1.5 text-[10px] px-2.5 py-0.5 rounded-full border font-bold tracking-wider uppercase ${
-                      activeCertificate.is_true_ending
-                        ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                        : activeCertificate.outcome_mode === 'CINEMATIC'
-                        ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
-                        : activeCertificate.outcome_mode === 'LETHAL'
-                        ? 'bg-rose-500/20 border-rose-500 text-rose-200'
-                        : 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                    }`}>
-                      {activeCertificate.is_true_ending
-                        ? '👑 TRUE ENDING'
-                        : activeCertificate.outcome_mode === 'CINEMATIC'
-                        ? '🎬 10% MOVIE MIRACLE'
-                        : activeCertificate.outcome_mode === 'LETHAL'
-                        ? '💀 LETHAL PAW'
-                        : '⚖️ 80% LITERAL TWIST'}
-                    </span>
-                  )}
-                </div>
 
-                {/* Certificate Details */}
-                <div className="space-y-2.5 text-xs font-pixel">
-                  <div className="p-2.5 rounded-lg bg-black/40 border border-slate-800 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="text-slate-400 uppercase text-[10px] block font-bold">WISH COVENANT:</span>
-                      <span className="text-sm font-bold text-amber-300 break-words">
-                        "{activeCertificate.wishText}"
-                      </span>
-                    </div>
-                    {renderSourceBadge(activeCertificate)}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className={`p-2.5 rounded-lg border ${activeCertificate.survived ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-rose-500/10 border-rose-500/30'}`}>
-                      <span className={`uppercase text-[10px] block font-bold ${activeCertificate.survived ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        AIRTIGHT SCORE:
-                      </span>
-                      <span className={`font-bold text-sm ${activeCertificate.survived ? 'text-emerald-300' : 'text-rose-300'}`}>
-                        {activeCertificate.loophole_score}/100
-                      </span>
+                  {/* Certificate Details */}
+                  <div className="space-y-2.5 text-xs font-pixel">
+                    <div className="p-2.5 rounded-lg bg-black/40 border border-slate-800 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-slate-400 uppercase text-[10px] block font-bold">WISH COVENANT:</span>
+                        <span className="text-sm font-bold text-amber-300 break-words">
+                          "{activeCertificate.wishText}"
+                        </span>
+                      </div>
+                      {renderSourceBadge(activeCertificate)}
                     </div>
 
-                    <div className={`p-2.5 rounded-lg border ${activeCertificate.survived ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-amber-500/10 border-amber-500/30'}`}>
-                      <span className={`uppercase text-[10px] block font-bold ${activeCertificate.survived ? 'text-emerald-400' : 'text-amber-400'}`}>
-                        VESSEL STATUS:
-                      </span>
-                      <span className={`font-bold text-xs ${activeCertificate.survived ? 'text-emerald-300' : 'text-amber-300'}`}>
-                        {activeCertificate.survived ? (activeCertificate.loophole_score >= 80 ? 'ALIVE & TRIUMPHANT' : 'ALIVE & DUPED') : 'DISARTICULATED'}
-                      </span>
-                    </div>
-                  </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className={`p-2.5 rounded-lg border ${activeCertificate.survived ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-rose-500/10 border-rose-500/30'}`}>
+                        <span className={`uppercase text-[10px] block font-bold ${activeCertificate.survived ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          AIRTIGHT SCORE:
+                        </span>
+                        <span className={`font-bold text-sm ${activeCertificate.survived ? 'text-emerald-300' : 'text-rose-300'}`}>
+                          {activeCertificate.loophole_score}/100
+                        </span>
+                      </div>
 
-                  {activeCertificate.loophole_explanation && (
-                    <div className="p-2.5 rounded-lg bg-black/60 border border-slate-800 text-[11px] space-y-1">
-                      <span className="text-amber-300 font-bold block">LEGAL EXPLANATION:</span>
-                      <p className="text-slate-300 leading-relaxed">{activeCertificate.loophole_explanation}</p>
+                      <div className={`p-2.5 rounded-lg border ${activeCertificate.survived ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-amber-500/10 border-amber-500/30'}`}>
+                        <span className={`uppercase text-[10px] block font-bold ${activeCertificate.survived ? 'text-emerald-400' : 'text-amber-400'}`}>
+                          VESSEL STATUS:
+                        </span>
+                        <span className={`font-bold text-xs ${activeCertificate.survived ? 'text-emerald-300' : 'text-amber-300'}`}>
+                          {activeCertificate.survived ? (activeCertificate.loophole_score >= 80 ? 'ALIVE & TRIUMPHANT' : 'ALIVE & DUPED') : 'DISARTICULATED'}
+                        </span>
+                      </div>
                     </div>
-                  )}
 
-                  <div className="p-2.5 rounded-lg bg-black/70 border border-slate-700/80 text-center">
-                    <p className="text-slate-300 italic text-xs">
-                      "{activeCertificate.genie_taunt}"
-                    </p>
+                    {activeCertificate.loophole_explanation && (
+                      <div className="p-2.5 rounded-lg bg-black/60 border border-slate-800 text-[11px] space-y-1">
+                        <span className="text-amber-300 font-bold block">LEGAL EXPLANATION:</span>
+                        <p className="text-slate-300 leading-relaxed">{activeCertificate.loophole_explanation}</p>
+                      </div>
+                    )}
+
+                    <div className="p-2.5 rounded-lg bg-black/70 border border-slate-700/80 text-center">
+                      <p className="text-slate-300 italic text-xs">
+                        "{activeCertificate.genie_taunt}"
+                      </p>
+                    </div>
                   </div>
                 </div>
 
-                {/* Action Buttons: Continue + Inspect Arena */}
-                <div className="mt-4 pt-3 border-t border-slate-700/60 flex flex-wrap items-center justify-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsCertificateMinimized(true)}
-                    className="px-4 py-2 rounded-xl font-pixel text-xs font-bold tracking-wider uppercase transition-all bg-black/50 hover:bg-black/70 border border-slate-700 text-slate-300 hover:text-white"
-                  >
-                    INSPECT ARENA
-                  </button>
-
+                {/* Pinned Footer Action Button */}
+                <div className="shrink-0 px-5 md:px-6 py-3.5 border-t border-slate-700/60 bg-black/25 flex items-center justify-center">
                   <button
                     type="button"
                     onClick={handleCertificateContinue}
@@ -975,6 +965,18 @@ export default function App() {
           )
         )}
       </main>
+
+      {/* Bottom Wish Input Bar Dock (normal flow — never covers floor/lamp/ragdoll) */}
+      <WishInputBar
+        onMakeWish={handleMakeWish}
+        onResetSandbox={handleResetSandbox}
+        isExecuting={isExecuting}
+        executionLabel={isWaitingForLlm ? `${executionStageLabel || 'Weaving your wish...'} (${executionElapsedSec}s)` : ''}
+        onCancelWish={isWaitingForLlm ? handleCancelWish : undefined}
+        theme={theme}
+        wishNumber={wishNumber}
+        maxWishes={maxWishes}
+      />
 
       {/* Settings Modal */}
       {isSettingsModalOpen && (
