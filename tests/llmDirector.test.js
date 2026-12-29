@@ -264,12 +264,10 @@ test('interpretWishWithDirector configures cloud token limits (2048), chains oll
 
     const first = await interpretWishWithDirector('I want a sports car', 'ollama_weak', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
       ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
     });
     const second = await interpretWishWithDirector('I want a sports car', 'ollama_weak', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
       ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
     });
     assert.equal(capturedCalls.length, 4);
@@ -350,7 +348,6 @@ test('interpretWishWithDirector configures cloud token limits (2048), chains oll
     await assert.rejects(
       () => interpretWishWithDirector('I want a telescope', 'ollama_weak', {
         endpoint: 'http://127.0.0.1:11434',
-        ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
         ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
       }),
       /Ollama Stage 1/i
@@ -440,7 +437,7 @@ test('Stage 1 & Stage 2 prompt builders enforce 2-stage literal twist & compiler
   assert.match(s2Prompt, /TWIST SEED: 42/);
 });
 
-test('Dual-stage ollama_strong runs Strong Stage 1 (think=true) -> Weak Stage 2 (think=false) cleanly without cache', async () => {
+test('Dual-stage ollama_weak runs Stage 1 (think=false) -> Stage 2 (think=false) cleanly without cache', async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   const rowA = '....AAAAAAAA....';
@@ -450,7 +447,7 @@ test('Dual-stage ollama_strong runs Strong Stage 1 (think=true) -> Weak Stage 2 
     globalThis.fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
       calls.push({ url, body });
-      if (body.think === true) {
+      if (calls.length % 2 === 1) {
         return {
           ok: true,
           json: async () => ({
@@ -495,22 +492,20 @@ test('Dual-stage ollama_strong runs Strong Stage 1 (think=true) -> Weak Stage 2 
       };
     };
 
-    const run1 = await interpretWishWithDirector('I want a peacock', 'ollama_strong', {
+    const run1 = await interpretWishWithDirector('I want a peacock', 'ollama_weak', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
       ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
     });
-    const run2 = await interpretWishWithDirector('I want a peacock', 'ollama_strong', {
+    const run2 = await interpretWishWithDirector('I want a peacock', 'ollama_weak', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
       ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
     });
 
     assert.equal(calls.length, 4);
-    // Stage 1 assertions (thinking ON)
+    // Stage 1 assertions (thinking OFF)
     assert.equal(calls[0].body.model, 'HammerAI/gemma-4-e4b-heretic:latest');
-    assert.equal(calls[0].body.think, true);
-    assert.equal(calls[0].body.options.num_predict, 2048);
+    assert.equal(calls[0].body.think, false);
+    assert.equal(calls[0].body.options.num_predict, 450);
     assert.equal(calls[0].body.options.temperature, 0.85);
     // Stage 2 assertions (thinking OFF)
     assert.equal(calls[1].body.model, 'HammerAI/gemma-4-e4b-heretic:latest');
@@ -525,7 +520,7 @@ test('Dual-stage ollama_strong runs Strong Stage 1 (think=true) -> Weak Stage 2 
     assert.equal(run1.pipeline, 'dual_stage');
     assert.equal(run1.stage1_model, 'HammerAI/gemma-4-e4b-heretic:latest');
     assert.equal(run1.stage2_model, 'HammerAI/gemma-4-e4b-heretic:latest');
-    assert.equal(run1.stage1_think, true);
+    assert.equal(run1.stage1_think, false);
     assert.equal(run1.stage2_think, false);
     assert.equal(run1.survived, true);
     assert.equal(run1.loophole_score, 74);
@@ -542,126 +537,16 @@ test('Dual-stage ollama_strong runs Strong Stage 1 (think=true) -> Weak Stage 2 
   }
 });
 
-test('Dual-stage ollama retries Stage 2 with thinking ON (A2), and fails loudly without procedural fallbacks when both Stage 2 attempts or Stage 1 fail', async () => {
+test('Dual-stage ollama_weak fails loudly without procedural fallbacks or strong retry when Stage 2 or Stage 1 fails', async () => {
   const originalFetch = globalThis.fetch;
 
   try {
-    // 1. Non-thinking Stage 2 HTTP 500 retries with think=true successfully when brainModel compiles choreography
-    let qwenRetryCalls = 0;
-    globalThis.fetch = async (url, opts) => {
-      const body = JSON.parse(opts.body);
-      if (body.think === false) {
-        return { ok: false, status: 500, text: async () => 'Non-thinking pass busy' };
-      }
-      qwenRetryCalls++;
-      if (qwenRetryCalls === 1) {
-        return {
-          ok: true,
-          json: async () => ({
-            response: JSON.stringify({
-              survived: true,
-              loophole_score: 77,
-              genie_taunt: 'Stage 1 survives retry!',
-              loophole_explanation: 'Recovered on Stage 2 retry.',
-              prop_visual_spec: 'Iron bell',
-              anim_style: 'PULSE_GLOW',
-              animation_script: 'Act 1: Enter. Act 2: Ring. Act 3: Cage.'
-            })
-          }),
-          text: async () => ''
-        };
-      }
-      return {
-        ok: true,
-        json: async () => ({
-          response: JSON.stringify({
-            custom_prop: {
-              name: 'IRON_BELL',
-              palette: { '.': null, S: '#94a3b8' },
-              matrix: Array(16).fill('....SSSSSSSS....')
-            },
-            choreography_timeline: [
-              { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 850, y: 420 } },
-              { time_ms: 400, verb: 'ARENA_HAZARD', params: { hazard: 'ENCAGE_PLAYER' } }
-            ]
-          })
-        }),
-        text: async () => ''
-      };
-    };
-
-    const recovered = await interpretWishWithDirector('I want a bell', 'ollama_strong', {
-      endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
-      ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
-    });
-    assert.equal(qwenRetryCalls, 2);
-    assert.equal(recovered.stage2_model, 'HammerAI/gemma-4-e4b-heretic:latest');
-    assert.equal(recovered.stage2_think, true);
-    assert.equal(recovered.custom_prop.name, 'IRON_BELL');
-
-    // 2. Weak Stage 2 omits custom_prop on SPAWN_OBJECT -> triggers retry with think=true and recovers
-    qwenRetryCalls = 0;
-    globalThis.fetch = async (url, opts) => {
-      const body = JSON.parse(opts.body);
-      if (body.think === false) {
-        return {
-          ok: true,
-          json: async () => ({
-            response: JSON.stringify({
-              choreography_timeline: [
-                { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'MISSING_PROP', x: 100, y: 400 } }
-              ]
-            })
-          }),
-          text: async () => ''
-        };
-      }
-      qwenRetryCalls++;
-      if (qwenRetryCalls === 1) {
-        return {
-          ok: true,
-          json: async () => ({
-            response: JSON.stringify({
-              survived: false,
-              loophole_score: 18,
-              genie_taunt: 'Stage 1 taunt!',
-              loophole_explanation: 'Strong Stage 2 compiles sprite.'
-            })
-          }),
-          text: async () => ''
-        };
-      }
-      return {
-        ok: true,
-        json: async () => ({
-          response: JSON.stringify({
-            custom_prop: makeTestCustomProp('COMPILED_SPRITE', 'CHOMP'),
-            choreography_timeline: [
-              { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 850, y: 420 } }
-            ]
-          })
-        }),
-        text: async () => ''
-      };
-    };
-
-    const recoveredCustom = await interpretWishWithDirector('I want a mimic', 'ollama_strong', {
-      endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
-      ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
-    });
-    assert.equal(qwenRetryCalls, 2);
-    assert.equal(recoveredCustom.stage2_model, 'HammerAI/gemma-4-e4b-heretic:latest');
-    assert.equal(recoveredCustom.stage2_think, true);
-    assert.equal(recoveredCustom.custom_prop.name, 'COMPILED_SPRITE');
-
-    // 3. Stage 2 HTTP 500 on both non-thinking and thinking retry -> throws loudly (3 calls attempted)
+    // 1. Stage 2 HTTP 500 -> throws loudly after 2 calls (no strong think=true retry)
     let stageCalls = 0;
-    globalThis.fetch = async (url, opts) => {
+    globalThis.fetch = async (_url, opts) => {
       stageCalls++;
       const body = JSON.parse(opts.body);
-      if (body.think === true && !body.system.includes('Animation Compiler') && !body.system.includes('Stage 2')) {
+      if (stageCalls === 1 && !body.system.includes('Stage 2')) {
         return {
           ok: true,
           json: async () => ({
@@ -687,19 +572,19 @@ test('Dual-stage ollama retries Stage 2 with thinking ON (A2), and fails loudly 
     };
 
     await assert.rejects(
-      () => interpretWishWithDirector('I want a dragon', 'ollama_strong', {
+      () => interpretWishWithDirector('I want a dragon', 'ollama_weak', {
         endpoint: 'http://127.0.0.1:11434',
-        ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
         ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
       }),
       /Ollama Stage 2/i
     );
-    assert.equal(stageCalls, 3);
+    assert.equal(stageCalls, 2);
 
-    // 4. Stage 2 malformed/empty timeline on both models -> throws loudly without procedural fallback
-    globalThis.fetch = async (url, opts) => {
-      const body = JSON.parse(opts.body);
-      if (body.think === true && !body.system.includes('Stage 2')) {
+    // 2. Stage 2 malformed/empty timeline -> throws loudly without procedural fallback
+    let callIdx = 0;
+    globalThis.fetch = async () => {
+      callIdx++;
+      if (callIdx === 1) {
         return {
           ok: true,
           json: async () => ({
@@ -721,15 +606,14 @@ test('Dual-stage ollama retries Stage 2 with thinking ON (A2), and fails loudly 
     };
 
     await assert.rejects(
-      () => interpretWishWithDirector('I want immortality', 'ollama_strong', {
+      () => interpretWishWithDirector('I want immortality', 'ollama_weak', {
         endpoint: 'http://127.0.0.1:11434',
-        ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
         ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
       }),
       /Ollama Stage 2/i
     );
 
-    // 5. Stage 1 unparseable -> skips Stage 2 completely (only 1 fetch!) & throws loudly
+    // 3. Stage 1 unparseable -> skips Stage 2 completely (only 1 fetch!) & throws loudly
     let stage1OnlyCalls = 0;
     globalThis.fetch = async () => {
       stage1OnlyCalls++;
@@ -741,14 +625,21 @@ test('Dual-stage ollama retries Stage 2 with thinking ON (A2), and fails loudly 
     };
 
     await assert.rejects(
-      () => interpretWishWithDirector('I want a telescope', 'ollama_strong', {
+      () => interpretWishWithDirector('I want a telescope', 'ollama_weak', {
         endpoint: 'http://127.0.0.1:11434',
-        ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
         ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
       }),
       /Ollama Stage 1/i
     );
     assert.equal(stage1OnlyCalls, 1);
+
+    // 4. Removed ollama_strong provider is rejected as unsupported
+    await assert.rejects(
+      () => interpretWishWithDirector('I want a crown', 'ollama_strong', {
+        endpoint: 'http://127.0.0.1:11434'
+      }),
+      /Unsupported LLM provider "ollama_strong"/
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -800,7 +691,7 @@ test('sanitizeDirectorSchema auto-generates 16x16 matrix_frame2 when omitted unl
   assert.equal(staticProp.custom_prop.matrix_frame2, undefined);
 });
 
-test('Hybrid mode runs Stage 1 locally (Gemma 4B think=true) + Stage 2 on Groq llama-3.1-8b-instant and falls back to local Gemma 4B (think=false) when offline or errored', async () => {
+test('Hybrid mode runs Stage 1 locally (Gemma 4B think=false) + Stage 2 on Groq llama-3.1-8b-instant and falls back to local Gemma 4B (think=false) when offline or errored', async () => {
   const originalFetch = globalThis.fetch;
   const origNavDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const calls = [];
@@ -852,9 +743,8 @@ test('Hybrid mode runs Stage 1 locally (Gemma 4B think=true) + Stage 2 on Groq l
       };
     };
 
-    const onlineHybrid = await interpretWishWithDirector('I want a lamp', 'ollama_strong', {
+    const onlineHybrid = await interpretWishWithDirector('I want a lamp', 'ollama_weak', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
       ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest',
       ollamaStage2Mode: 'hybrid_groq',
       groqApiKey: 'gsk_test_hybrid'
@@ -862,7 +752,7 @@ test('Hybrid mode runs Stage 1 locally (Gemma 4B think=true) + Stage 2 on Groq l
     assert.equal(calls.length, 2);
     assert.ok(calls[0].url.includes('/api/generate'));
     assert.equal(calls[0].body.model, 'HammerAI/gemma-4-e4b-heretic:latest');
-    assert.equal(calls[0].body.think, true);
+    assert.equal(calls[0].body.think, false);
     assert.ok(calls[1].url.includes('api.groq.com/openai/v1/chat/completions'));
     assert.equal(calls[1].body.model, 'llama-3.1-8b-instant');
     assert.equal(onlineHybrid.pipeline, 'hybrid_groq');
@@ -878,7 +768,7 @@ test('Hybrid mode runs Stage 1 locally (Gemma 4B think=true) + Stage 2 on Groq l
       if (url.includes('api.groq.com')) {
         return { ok: false, status: 500, text: async () => 'Groq offline' };
       }
-      if (body.think === false) {
+      if (body.system && body.system.includes('Stage 2')) {
         return {
           ok: true,
           json: async () => ({
@@ -911,9 +801,8 @@ test('Hybrid mode runs Stage 1 locally (Gemma 4B think=true) + Stage 2 on Groq l
       };
     };
 
-    const groqErrFallback = await interpretWishWithDirector('I want a lamp', 'ollama_strong', {
+    const groqErrFallback = await interpretWishWithDirector('I want a lamp', 'ollama_weak', {
       endpoint: 'http://127.0.0.1:11434',
-      ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
       ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest',
       ollamaStage2Mode: 'hybrid_groq',
       groqApiKey: 'gsk_test_hybrid'
@@ -932,9 +821,8 @@ test('Hybrid mode runs Stage 1 locally (Gemma 4B think=true) + Stage 2 on Groq l
         writable: true
       });
       calls.length = 0;
-      const offlineHybrid = await interpretWishWithDirector('I want a lamp', 'ollama_strong', {
+      const offlineHybrid = await interpretWishWithDirector('I want a lamp', 'ollama_weak', {
         endpoint: 'http://127.0.0.1:11434',
-        ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
         ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest',
         ollamaStage2Mode: 'hybrid_groq',
         groqApiKey: 'gsk_test_hybrid'
@@ -984,7 +872,7 @@ test('interpretWishWithDirector aborts cleanly on caller signal, URL-encodes Gem
     globalThis.fetch = async (_url, opts) => {
       fetchCount++;
       const body = JSON.parse(opts.body);
-      if (body.think === true) {
+      if (!body.system || !body.system.includes('Stage 2')) {
         return {
           ok: true,
           json: async () => ({
@@ -1009,10 +897,10 @@ test('interpretWishWithDirector aborts cleanly on caller signal, URL-encodes Gem
         text: async () => ''
       };
     };
-    const res1 = await interpretWishWithDirector('I want a silver spoon', 'ollama_strong', {
+    const res1 = await interpretWishWithDirector('I want a silver spoon', 'ollama_weak', {
       useWishCache: true
     });
-    const res2 = await interpretWishWithDirector('I want a silver spoon', 'ollama_strong', {
+    const res2 = await interpretWishWithDirector('I want a silver spoon', 'ollama_weak', {
       useWishCache: true
     });
     assert.equal(fetchCount, 4);
@@ -1061,7 +949,7 @@ test('interpretWishWithDirector aborts cleanly on caller signal, URL-encodes Gem
       abortCtrl.abort();
     });
     await assert.rejects(
-      () => interpretWishWithDirector('I want a yacht', 'ollama_strong', {
+      () => interpretWishWithDirector('I want a yacht', 'ollama_weak', {
         endpoint: 'http://127.0.0.1:11434',
         signal: abortCtrl.signal
       }),
@@ -1337,7 +1225,7 @@ test('Regression: Ollama timeout and external cancel abort hung res.json() body 
   const originalSetTimeout = globalThis.setTimeout;
   try {
     // 1. Timeout fires even when fetch() resolves headers immediately and res.json() never resolves
-    globalThis.setTimeout = (fn, ms, ...args) => originalSetTimeout(fn, ms === 45000 ? 15 : ms, ...args);
+    globalThis.setTimeout = (fn, ms, ...args) => originalSetTimeout(fn, ms === 60000 ? 15 : ms, ...args);
     let aborted = false;
     globalThis.fetch = async (_url, opts) => {
       opts.signal?.addEventListener('abort', () => { aborted = true; }, { once: true });
@@ -1352,7 +1240,7 @@ test('Regression: Ollama timeout and external cancel abort hung res.json() body 
         endpoint: 'http://127.0.0.1:11434',
         ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest'
       }),
-      /Ollama Stage 1 .* timed out after 45s/
+      /Ollama Stage 1 .* timed out after 60s/
     );
     assert.equal(aborted, true);
 

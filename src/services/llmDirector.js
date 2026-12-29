@@ -651,7 +651,7 @@ export function normalizeChoreographySteps(rawTimeline) {
 
 export async function interpretWishWithDirector(
   wishText,
-  provider = 'ollama_strong',
+  provider = 'groq',
   credentials = {},
   themeContext = null,
   wishNumber = 1
@@ -665,12 +665,12 @@ export async function interpretWishWithDirector(
     throw createAbortError();
   }
 
-  const isOllama = provider === 'ollama' || provider === 'ollama_strong' || provider === 'ollama_weak';
+  const isOllama = provider === 'ollama' || provider === 'ollama_weak';
   const isCloud = provider === 'groq' || provider === 'gemini';
   const twistSeed = Math.floor(Math.random() * 1_000_000_000);
 
   if (!isOllama && !isCloud) {
-    throw new Error(`Unsupported LLM provider "${provider}". Select Ollama Strong, Ollama Weak, Groq Cloud, or Gemini 2.5 in Settings.`);
+    throw new Error(`Unsupported LLM provider "${provider}". Select Local Model, Groq Cloud, or Gemini 3.8 in Settings.`);
   }
 
   const resolvedApiKey = String(credentials?.apiKey || '').trim();
@@ -734,44 +734,20 @@ export async function interpretWishWithDirector(
     const endpoint = validateOllamaEndpoint(
       credentials.endpoint || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_ENDPOINT) || 'http://localhost:11434'
     );
-    const strongModel = credentials.ollamaStrongModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_STRONG_MODEL) || DEFAULT_OLLAMA_MODEL;
     const weakModel = credentials.ollamaWeakModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_WEAK_MODEL) || DEFAULT_OLLAMA_MODEL;
-    const isWeakProvider = provider === 'ollama_weak';
-    const stage1Model = isWeakProvider ? weakModel : strongModel;
-    const stage1Think = !isWeakProvider;
-    let stage1UsedThink = stage1Think;
+    const stage1Model = weakModel;
 
     let stage1 = null;
     try {
       const stage1Prompt = `${populateStage1Prompt(themeContext, wishNumber, maxWishes)}\n${modeDirective}`;
-      let stage1Raw = null;
-      try {
-        onProgress?.(stage1Think ? 'Pondering your fate...' : 'Weighing your words...');
-        stage1Raw = await queryOllama(cleanWish, endpoint, stage1Model, stage1Prompt, twistSeed, {
-          numPredict: stage1Think ? 2048 : 450,
-          temperature: 0.85,
-          think: stage1Think,
-          timeoutMs: stage1Think ? 35000 : 45000,
-          signal
-        });
-      } catch (thinkErr) {
-        if (isAbortError(thinkErr)) throw thinkErr;
-        const timedOut = Boolean(thinkErr?.isTimeout || /timed?\s*out/i.test(String(thinkErr?.message || '')));
-        if (stage1Think && timedOut) {
-          console.warn(`Ollama Stage 1 (${stage1Model}, think=true) timed out; retrying Stage 1 locally with think=false.`);
-          stage1UsedThink = false;
-          onProgress?.('Weighing your words...');
-          stage1Raw = await queryOllama(cleanWish, endpoint, stage1Model, stage1Prompt, twistSeed + 1, {
-            numPredict: 450,
-            temperature: 0.85,
-            think: false,
-            timeoutMs: 45000,
-            signal
-          });
-        } else {
-          throw thinkErr;
-        }
-      }
+      onProgress?.('Weighing your words...');
+      const stage1Raw = await queryOllama(cleanWish, endpoint, stage1Model, stage1Prompt, twistSeed, {
+        numPredict: 450,
+        temperature: 0.85,
+        think: false,
+        timeoutMs: 60000,
+        signal
+      });
       stage1 = sanitizeStage1Output(stage1Raw, cleanWish);
       if (!stage1) {
         throw new Error(`Stage 1 (${stage1Model}) returned empty, invalid, or unparseable JSON.`);
@@ -822,7 +798,6 @@ export async function interpretWishWithDirector(
     };
 
     let stage2UsedModel = weakModel;
-    let stage2UsedThink = false;
     let usedHybridGroq = false;
     let usedHybridGemini = false;
     let sanitized = null;
@@ -873,39 +848,17 @@ export async function interpretWishWithDirector(
       }
 
       if (!usedHybridGroq && !usedHybridGemini) {
-        try {
-          onProgress?.('Conjuring your curse...');
-          const stage2Raw = await queryOllama(cleanWish, endpoint, weakModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 1, {
-            numPredict: 1400,
-            temperature: 0.7,
-            prompt: stage2Prompt,
-            think: false,
-            timeoutMs: 45000,
-            signal
-          });
-          const weakParsed = parseJsonResponse(stage2Raw);
-          sanitized = compileAndValidateStage2(weakParsed);
-        } catch (weakStageErr) {
-          if (isAbortError(weakStageErr)) throw weakStageErr;
-          if (!isWeakProvider && strongModel) {
-            console.warn(`Dual-stage Ollama Stage 2 (${weakModel}, think=false) failed (${weakStageErr?.message}); retrying Stage 2 on ${strongModel} (think=true)`);
-            stage2UsedModel = strongModel;
-            stage2UsedThink = true;
-            onProgress?.('Conjuring your curse...');
-            const retryRaw = await queryOllama(cleanWish, endpoint, strongModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 2, {
-              numPredict: 2048,
-              temperature: 0.7,
-              prompt: stage2Prompt,
-              think: true,
-              timeoutMs: 45000,
-              signal
-            });
-            const retryParsed = parseJsonResponse(retryRaw);
-            sanitized = compileAndValidateStage2(retryParsed);
-          } else {
-            throw weakStageErr;
-          }
-        }
+        onProgress?.('Conjuring your curse...');
+        const stage2Raw = await queryOllama(cleanWish, endpoint, weakModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 1, {
+          numPredict: 1400,
+          temperature: 0.7,
+          prompt: stage2Prompt,
+          think: false,
+          timeoutMs: 120000,
+          signal
+        });
+        const weakParsed = parseJsonResponse(stage2Raw);
+        sanitized = compileAndValidateStage2(weakParsed);
       }
 
       return {
@@ -914,8 +867,8 @@ export async function interpretWishWithDirector(
         pipeline: usedHybridGroq ? 'hybrid_groq' : usedHybridGemini ? 'hybrid_gemini' : 'dual_stage',
         stage1_model: stage1Model,
         stage2_model: stage2UsedModel,
-        stage1_think: stage1UsedThink,
-        ...(usedHybridGroq || usedHybridGemini ? {} : { stage2_think: stage2UsedThink })
+        stage1_think: false,
+        ...(usedHybridGroq || usedHybridGemini ? {} : { stage2_think: false })
       };
     } catch (stage2Err) {
       if (isAbortError(stage2Err)) throw stage2Err;
@@ -930,7 +883,7 @@ export async function interpretWishWithDirector(
       ? credentials.stage2Provider
       : null;
 
-  // Support mixed cloud Stage 1 -> different Stage 2 executor (e.g., Groq -> Ollama Weak, Groq -> Gemini, Gemini -> Groq)
+  // Support mixed cloud Stage 1 -> different Stage 2 executor (e.g., Groq -> Local Model, Groq -> Gemini, Gemini -> Groq)
   if (isCloud && explicitStage2 && explicitStage2 !== provider) {
     const stage1Prompt = `${populateStage1Prompt(themeContext, wishNumber, maxWishes)}\n${modeDirective}`;
     const candidateGroqKey = (credentials.groqApiKey || (provider === 'groq' ? resolvedApiKey : '')).trim();
@@ -991,7 +944,7 @@ export async function interpretWishWithDirector(
         temperature: 0.7,
         prompt: stage2Prompt,
         think: false,
-        timeoutMs: 45000,
+        timeoutMs: 120000,
         signal
       });
     }
@@ -1420,7 +1373,7 @@ async function queryOllama(wishText, endpoint, model, systemPrompt, twistSeed = 
     numPredict = 1800,
     temperature = 0.85,
     prompt = `PLAYER WISH: "${wishText}"\nTWIST SEED: ${twistSeed}`,
-    timeoutMs = 45000,
+    timeoutMs = 60000,
     think,
     signal = null
   } = ollamaConfig;
@@ -1781,7 +1734,7 @@ export async function testProviderConnection(provider, apiKey, endpoint = '', ta
     }
   }
 
-  if (provider === 'ollama' || provider === 'ollama_strong' || provider === 'ollama_weak') {
+  if (provider === 'ollama' || provider === 'ollama_weak') {
     let ep;
     try {
       ep = validateOllamaEndpoint(endpoint || 'http://localhost:11434');

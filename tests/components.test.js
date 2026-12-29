@@ -68,12 +68,12 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
   const html = renderToStaticMarkup(
     React.createElement(SettingsModal, {
       settings: {
-        provider: 'ollama_strong',
+        provider: 'ollama_weak',
         masterVolume: 0.7,
         sfxVolume: 0.8,
         ambientVolume: 0.35,
         isMuted: false,
-        credentials: { endpoint: 'http://localhost:11434', ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest' }
+        credentials: { endpoint: 'http://localhost:11434', ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest' }
       },
       onUpdateSettings: () => {},
       onClose: () => {},
@@ -86,9 +86,8 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
   assert.match(html, /EXECUTING MODEL/);
   assert.match(html, /aria-label="Row 1: Thinking Model"/);
   assert.match(html, /aria-label="Row 2: Executing Model"/);
-  assert.match(html, /Ollama Strong/);
-  assert.match(html, /Ollama Weak/);
-  assert.match(html, /Thinking ON/);
+  assert.equal(/Ollama Strong|Ollama Weak|Thinking ON/.test(html), false);
+  assert.match(html, /Local Model/);
   assert.match(html, /Thinking OFF/);
   assert.match(html, /Groq Cloud/);
   assert.match(html, /Gemini 3\.8/);
@@ -98,14 +97,13 @@ test('SettingsModal renders providers, accessible dialog role, and zero blocking
   const hybridHtml = renderToStaticMarkup(
     React.createElement(SettingsModal, {
       settings: {
-        provider: 'ollama_strong',
+        provider: 'ollama_weak',
         masterVolume: 0.7,
         sfxVolume: 0.8,
         ambientVolume: 0.35,
         isMuted: false,
         credentials: {
           endpoint: 'http://localhost:11434',
-          ollamaStrongModel: 'HammerAI/gemma-4-e4b-heretic:latest',
           ollamaWeakModel: 'HammerAI/gemma-4-e4b-heretic:latest',
           ollamaStage2Mode: 'hybrid_groq',
           stage2Provider: 'groq',

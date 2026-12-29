@@ -70,21 +70,15 @@ export default function App() {
       return Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : fallback;
     };
 
-    const VALID_PROVIDERS = new Set(['ollama_strong', 'ollama_weak', 'groq', 'gemini']);
+    const VALID_PROVIDERS = new Set(['ollama_weak', 'groq', 'gemini']);
     let savedProvider = safeGetItem('genie_provider');
-    if (!savedProvider || !VALID_PROVIDERS.has(savedProvider)) {
-      savedProvider = 'ollama_strong';
-      safeSetItem('genie_provider', 'ollama_strong');
+    if (!savedProvider || savedProvider === 'ollama_strong' || !VALID_PROVIDERS.has(savedProvider)) {
+      savedProvider = 'groq';
+      safeSetItem('genie_provider', 'groq');
     }
 
     const migratedModelsV2 = safeGetItem('genie_model_migrated_v2') === 'true';
     const LEGACY_MODELS = new Set(['llama3.3', 'llama3.2', 'qwen2.5:7b', 'llama3.2:3b']);
-    let strongModel = safeGetItem('genie_ollamaStrongModel');
-    if (!strongModel || (!migratedModelsV2 && LEGACY_MODELS.has(strongModel))) {
-      strongModel = DEFAULT_OLLAMA_MODEL;
-      safeSetItem('genie_ollamaStrongModel', DEFAULT_OLLAMA_MODEL);
-    }
-
     let weakModel = safeGetItem('genie_ollamaWeakModel');
     if (!weakModel || (!migratedModelsV2 && LEGACY_MODELS.has(weakModel))) {
       weakModel = DEFAULT_OLLAMA_MODEL;
@@ -150,7 +144,6 @@ export default function App() {
         groqApiKey: savedGroqKey,
         endpoint: safeGetItem('genie_endpoint') || import.meta.env?.VITE_OLLAMA_ENDPOINT || 'http://localhost:11434',
         model: safeGetItem('genie_model') || import.meta.env?.VITE_OLLAMA_MODEL || '',
-        ollamaStrongModel: strongModel,
         ollamaWeakModel: weakModel,
         ollamaStage2Mode: savedStage2Mode,
         stage2Provider: savedStage2Provider
@@ -314,20 +307,17 @@ export default function App() {
     setIsCertificateMinimized(false);
     vfxSystem.spawnEmote(480, 400, 'QUESTION');
 
-    const strongName = settings.credentials?.ollamaStrongModel || DEFAULT_OLLAMA_MODEL;
     const weakName = settings.credentials?.ollamaWeakModel || DEFAULT_OLLAMA_MODEL;
     const isHybridGroq = settings.credentials?.ollamaStage2Mode === 'hybrid_groq';
     const isHybridGemini = settings.credentials?.ollamaStage2Mode === 'hybrid_gemini';
     const stage2Provider = settings.credentials?.stage2Provider || (
       isHybridGroq ? 'groq' : isHybridGemini ? 'gemini' : (settings.provider === 'groq' || settings.provider === 'gemini' ? settings.provider : 'ollama_weak')
     );
-    const stage1LabelName = settings.provider === 'ollama_weak'
-      ? `${weakName} (no-think)`
-      : settings.provider === 'groq'
+    const stage1LabelName = settings.provider === 'groq'
       ? 'Groq Cloud'
       : settings.provider === 'gemini'
       ? 'Gemini Cloud'
-      : `${strongName} (think)`;
+      : `${weakName} (no-think)`;
     const stage2LabelName = stage2Provider === 'groq'
       ? 'Groq Cloud'
       : stage2Provider === 'gemini'
@@ -537,13 +527,9 @@ export default function App() {
     setResetTrigger((prev) => prev + 1);
   };
 
-  const handleToggleOllama = () => {
+  const handleOpenSettings = () => {
     audioSynth.playButton();
-    setSettings((prev) => {
-      const nextProvider = prev.provider === 'ollama_strong' ? 'ollama_weak' : 'ollama_strong';
-      safeSetItem('genie_provider', nextProvider);
-      return { ...prev, provider: nextProvider };
-    });
+    setIsSettingsModalOpen(true);
   };
 
   const handleCertificateContinue = () => {
@@ -621,7 +607,6 @@ export default function App() {
     );
   };
 
-  const strongModelDisplay = settings.credentials?.ollamaStrongModel || DEFAULT_OLLAMA_MODEL;
   const weakModelDisplay = settings.credentials?.ollamaWeakModel || DEFAULT_OLLAMA_MODEL;
 
   return (
@@ -684,28 +669,20 @@ export default function App() {
 
           <button
             type="button"
-            onClick={handleToggleOllama}
-            aria-label={`Switch local model (currently ${settings.provider})`}
-            title={`Active Local Model: ${settings.provider === 'ollama_strong' ? `Strong / Think (${strongModelDisplay})` : settings.provider === 'ollama_weak' ? `Weak / No-Think (${weakModelDisplay})` : settings.provider}. Click to toggle Ollama Strong (Think) / Weak (No-Think).`}
+            onClick={handleOpenSettings}
+            aria-label={`Active model: ${settings.provider} — open settings`}
+            title={`Active Model: ${settings.provider === 'ollama_weak' ? `Local Model (${weakModelDisplay})` : settings.provider}. Click to open Settings.`}
             className={`flex items-center gap-1.5 px-2 md:px-2.5 py-1.5 rounded-xl border text-[10px] font-bold tracking-wider transition-all shadow-sm ${
-              settings.provider === 'ollama_strong'
-                ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-500/50 text-amber-300'
-                : settings.provider === 'ollama_weak'
+              settings.provider === 'ollama_weak'
                 ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/50 text-emerald-300'
                 : 'bg-indigo-500/20 hover:bg-indigo-500/30 border-indigo-500/50 text-indigo-300'
             }`}
           >
-            {settings.provider === 'ollama_strong' ? (
-              <>
-                <Cpu className="w-3.5 h-3.5 text-amber-400" />
-                <span className="sm:hidden">THINK</span>
-                <span className="hidden sm:inline">STRONG · THINK</span>
-              </>
-            ) : settings.provider === 'ollama_weak' ? (
+            {settings.provider === 'ollama_weak' ? (
               <>
                 <Zap className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="sm:hidden">FAST</span>
-                <span className="hidden sm:inline">WEAK · NO-THINK</span>
+                <span className="sm:hidden">LOCAL</span>
+                <span className="hidden sm:inline">LOCAL MODEL</span>
               </>
             ) : (
               <>

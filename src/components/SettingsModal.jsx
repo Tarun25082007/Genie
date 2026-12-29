@@ -1,4 +1,4 @@
-// Settings Modal: Provider Selector (Ollama Strong, Ollama Weak, Groq, Gemini) + Connection Tester + Audio Synth
+// Settings Modal: Provider Selector (Local Model, Groq, Gemini) + Connection Tester + Audio Synth
 import React, { useState } from 'react';
 import { audioSynth } from '../engine/audioSynth';
 import { testProviderConnection, DEFAULT_OLLAMA_MODEL } from '../services/llmDirector';
@@ -11,7 +11,7 @@ import {
 } from '../utils/safeStorage';
 import { Settings, Volume2, Cpu, Key, CheckCircle2, AlertCircle, Loader2, X, Terminal, ExternalLink, Zap } from 'lucide-react';
 
-const ALLOWED_PROVIDERS = new Set(['ollama_strong', 'ollama_weak', 'groq', 'gemini']);
+const ALLOWED_PROVIDERS = new Set(['ollama_weak', 'groq', 'gemini']);
 const ALLOWED_STAGE2_PROVIDERS = new Set(['ollama_weak', 'groq', 'gemini']);
 
 function deriveStage2Provider(provider, creds = {}) {
@@ -20,7 +20,8 @@ function deriveStage2Provider(provider, creds = {}) {
   if (provider === 'gemini') return 'gemini';
   if (creds.ollamaStage2Mode === 'hybrid_groq') return 'groq';
   if (creds.ollamaStage2Mode === 'hybrid_gemini') return 'gemini';
-  return 'ollama_weak';
+  if (provider === 'ollama_weak') return 'ollama_weak';
+  return 'groq';
 }
 
 function toStage2Mode(stage2Provider) {
@@ -136,7 +137,7 @@ export default function SettingsModal({
 
   const handleCredentialChange = (field, val) => {
     patchSettings((prev) => {
-      const curProvider = prev.provider || 'ollama_strong';
+      const curProvider = prev.provider || 'groq';
       const remember = Boolean(prev.rememberApiKeys);
       const nextCreds = {
         ...prev.credentials,
@@ -172,17 +173,15 @@ export default function SettingsModal({
 
   const handleTestConnection = async () => {
     setTestStatus({ loading: true, message: 'Testing connection...' });
-    const currentProvider = settings.provider || 'ollama_strong';
+    const currentProvider = settings.provider || 'groq';
     const creds = settings.credentials || {};
 
     let targetModel = creds.model;
-    if (currentProvider === 'ollama_strong') {
-      targetModel = creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL;
-    } else if (currentProvider === 'ollama_weak') {
+    if (currentProvider === 'ollama_weak') {
       targetModel = creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL;
     }
 
-    const isOllama = currentProvider === 'ollama_strong' || currentProvider === 'ollama_weak' || currentProvider === 'ollama';
+    const isOllama = currentProvider === 'ollama_weak' || currentProvider === 'ollama';
     const hybridGroqKey =
       isOllama && creds.ollamaStage2Mode === 'hybrid_groq'
         ? (creds.groqApiKey || safeGetSessionItem('genie_groqApiKey') || '')
@@ -236,22 +235,20 @@ export default function SettingsModal({
     });
   };
 
-  const provider = ALLOWED_PROVIDERS.has(settings.provider) ? settings.provider : 'ollama_strong';
+  const provider = ALLOWED_PROVIDERS.has(settings.provider) ? settings.provider : 'groq';
   const creds = settings.credentials || {};
   const stage2Provider = deriveStage2Provider(provider, creds);
-  const needsOllamaEndpoint = provider === 'ollama_strong' || provider === 'ollama_weak' || stage2Provider === 'ollama_weak';
-  const needsOllamaStrong = provider === 'ollama_strong';
+  const needsOllamaEndpoint = provider === 'ollama_weak' || stage2Provider === 'ollama_weak';
   const needsOllamaWeak = provider === 'ollama_weak' || stage2Provider === 'ollama_weak';
   const needsGroqKey = provider === 'groq' || stage2Provider === 'groq';
   const needsGeminiKey = provider === 'gemini' || stage2Provider === 'gemini';
   const labelForStage1 = (id) => ({
-    ollama_strong: 'Ollama Strong (Think)',
-    ollama_weak: 'Ollama Weak (Fast)',
+    ollama_weak: 'Local Model',
     groq: 'Groq Cloud',
     gemini: 'Gemini 3.8'
   }[id] || id);
   const labelForStage2 = (id) => ({
-    ollama_weak: 'Ollama Weak (Local)',
+    ollama_weak: 'Local Model',
     groq: 'Groq Cloud',
     gemini: 'Gemini 3.8'
   }[id] || id);
@@ -314,7 +311,7 @@ export default function SettingsModal({
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono truncate">
                 {provider === stage2Provider
                   ? `SINGLE: ${labelForStage1(provider)}`
-                  : `${provider === 'ollama_strong' ? 'THINK' : provider.toUpperCase()} → ${stage2Provider.toUpperCase()}`}
+                  : `${provider.toUpperCase()} → ${stage2Provider.toUpperCase()}`}
               </span>
             </div>
 
@@ -329,10 +326,9 @@ export default function SettingsModal({
                 </span>
                 <span className="text-[10px] text-slate-400 font-mono">Wish twist &amp; logic</span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="group" aria-label="Row 1: Thinking Model">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="group" aria-label="Row 1: Thinking Model">
                 {[
-                  { id: 'ollama_strong', label: 'Ollama Strong', badge: 'Thinking ON' },
-                  { id: 'ollama_weak', label: 'Ollama Weak', badge: 'Thinking OFF' },
+                  { id: 'ollama_weak', label: 'Local Model', badge: 'Thinking OFF' },
                   { id: 'groq', label: 'Groq Cloud', badge: 'Fast' },
                   { id: 'gemini', label: 'Gemini 3.8', badge: 'Google' }
                 ].map((p) => (
@@ -367,7 +363,7 @@ export default function SettingsModal({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="group" aria-label="Row 2: Executing Model">
                 {[
-                  { id: 'ollama_weak', label: 'Ollama Weak', sub: 'Local • Offline' },
+                  { id: 'ollama_weak', label: 'Local Model', sub: 'Local • Offline' },
                   { id: 'groq', label: 'Groq Cloud', sub: '~0.3s Instant' },
                   { id: 'gemini', label: 'Gemini 3.8', sub: '~1s Google' }
                 ].map((mode) => {
@@ -416,27 +412,10 @@ export default function SettingsModal({
                     className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
                   />
                 </div>
-                {needsOllamaStrong && (
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-slate-300">Row 1 Thinking Model (Ollama):</label>
-                      <span className="text-[10px] text-amber-400 font-mono">think: true</span>
-                    </div>
-                    <input
-                      type="text"
-                      placeholder={DEFAULT_OLLAMA_MODEL}
-                      value={creds.ollamaStrongModel || DEFAULT_OLLAMA_MODEL}
-                      onChange={(e) => handleCredentialChange('ollamaStrongModel', e.target.value)}
-                      className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
-                )}
                 {needsOllamaWeak && (
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-slate-300">
-                        {needsOllamaStrong ? 'Row 2 Executing Model (Ollama):' : 'Fast Ollama Model:'}
-                      </label>
+                      <label className="text-slate-300">Local Model Name (Ollama):</label>
                       <span className="text-[10px] text-emerald-400 font-mono">think: false</span>
                     </div>
                     <input

@@ -102,70 +102,28 @@ test('AudioSynth.playOutcomeCue runs safely without throwing across all outcome 
   assert.doesNotThrow(() => synth.playOutcomeCue('LETHAL', true, true));
 });
 
-test('Ollama Stage 1 retries locally with think=false when think=true times out', async () => {
+test('Ollama Stage 1 runs with think=false and fails loudly on timeout (no strong/think retry)', async () => {
   const origFetch = globalThis.fetch;
   const calls = [];
-  const sampleMatrix = Array.from({ length: 16 }, () => '....AAAAAAAA....');
   try {
     globalThis.fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
       calls.push({ url, body });
-      if (calls.length === 1) {
-        // First call: Stage 1 think=true times out
-        throw new Error('Request timed out after 120s');
-      }
-      if (calls.length === 2) {
-        // Second call: Stage 1 retry think=false succeeds
-        return {
-          ok: true,
-          json: async () => ({
-            response: JSON.stringify({
-              survived: true,
-              loophole_score: 70,
-              genie_taunt: 'Fine, enjoy your literal brick!',
-              opening_line: 'Fine, enjoy your literal brick!',
-              aftermath_line: 'Ouch, right on the toes.',
-              loophole_explanation: 'Heavy literalism.',
-              prop_visual_spec: '1kg gold bar',
-              anim_style: 'PULSE_GLOW',
-              animation_script: 'Act 1 spawn -> Act 2 orbit -> Act 3 drop'
-            })
-          })
-        };
-      }
-      // Third call: Stage 2 local compile
-      return {
-        ok: true,
-        json: async () => ({
-          response: JSON.stringify({
-            custom_prop: {
-              name: 'GOLD_BAR',
-              scale: 3.5,
-              mass: 80,
-              anim_style: 'PULSE_GLOW',
-              palette: { '.': null, A: '#f59e0b' },
-              matrix: sampleMatrix
-            },
-            choreography_timeline: [
-              { time_ms: 200, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 120, y: 420 } }
-            ]
-          })
-        })
-      };
+      throw new Error('Request timed out after 60s');
     };
 
-    const res = await interpretWishWithDirector(
-      'I wish for 1kg of gold',
-      'ollama_strong',
-      { endpoint: 'http://127.0.0.1:11434', outcomeMode: OUTCOME_MODES.LITERAL },
-      { name: 'Al-Qadim', role: 'Djinn', maxWishes: 3 },
-      1
+    await assert.rejects(
+      () => interpretWishWithDirector(
+        'I wish for 1kg of gold',
+        'ollama_weak',
+        { endpoint: 'http://127.0.0.1:11434', outcomeMode: OUTCOME_MODES.LITERAL },
+        { name: 'Al-Qadim', role: 'Djinn', maxWishes: 3 },
+        1
+      ),
+      /Ollama Stage 1 .* timed out after 60s/
     );
-    assert.equal(calls.length, 3);
-    assert.equal(calls[0].body.think, true);
-    assert.equal(calls[1].body.think, false);
-    assert.equal(res.stage1_think, false);
-    assert.equal(res.outcome_mode, 'LITERAL');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.think, false);
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -228,7 +186,7 @@ test('Hybrid Gemini mode runs local Stage 1 + Gemini Stage 2 preserving 16x16 pi
 
     const res = await interpretWishWithDirector(
       'I wish for 1kg of gold',
-      'ollama_strong',
+      'ollama_weak',
       {
         endpoint: 'http://127.0.0.1:11434',
         ollamaStage2Mode: 'hybrid_gemini',
@@ -322,7 +280,7 @@ test('Security & review regressions: CINEMATIC strips lethal flips, endpoint/mod
       return { ok: true, json: async () => ({}) };
     };
     const hybridRes = await testProviderConnection(
-      'ollama_strong',
+      'ollama_weak',
       '',
       'http://127.0.0.1:11434',
       'HammerAI/gemma-4-e4b-heretic:latest',
