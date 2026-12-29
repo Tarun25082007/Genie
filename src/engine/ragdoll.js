@@ -51,6 +51,7 @@ export class PlayerRagdoll {
     this.sanityStage = 'SANE'; // 'SANE' | 'NERVOUS' | 'PARANOID' | 'INSANE'
     this.state = 'CALM'; // 'CALM' | 'PANIC' | 'SQUASHED' | 'BURNING' | 'FROZEN' | 'STRETCHED' | 'PETRIFIED' | 'LEVITATING'
     this.levitateTimerMs = 0;
+    this.burnTimerMs = 0;
 
     // Terraria & Stardew Valley expressive life properties
     this.spawnImmunityFrames = 90; // Immunity window on resurrection so joints settle smoothly
@@ -114,6 +115,9 @@ export class PlayerRagdoll {
     const hy = this.parts.head?.position?.y || this.parts.torso?.position?.y || 400;
 
     if (raw === 'BURN' || raw === 'BURNING') {
+      this.burnTimerMs = nonLethal
+        ? Math.max(500, Math.min(4500, Number(params.duration_ms) || 2600))
+        : 0;
       this.burn(synth);
       vfxSystem.spawnFloatingText(hx, hy - 28, 'IGNITED!', '#f97316', 16);
       if (caEngine) caEngine.spawnCircle(hx, hy, 22, CELL_TYPES.FIRE, 24);
@@ -185,6 +189,7 @@ export class PlayerRagdoll {
     if (this.isDead) return;
     this.setRagdollState('SQUASHED', synth);
     this.hurtFlashFrames = 8;
+    this.health = 0;
     this.isDead = true;
     vfxSystem.triggerHitStop(4);
 
@@ -249,6 +254,7 @@ export class PlayerRagdoll {
     this.sanityStage = 'SANE';
     this.state = 'CALM';
     this.levitateTimerMs = 0;
+    this.burnTimerMs = 0;
     this.hurtFlashFrames = 0;
     this.isLookingUp = false;
     this.hasAlerted = false;
@@ -686,6 +692,7 @@ export class PlayerRagdoll {
               y: bodyA.position.y + (offset.x * sin + offset.y * cos)
             };
           },
+          isAlive: () => Object.values(this.parts).includes(bodyA),
           type: CELL_TYPES.BLOOD,
           countPerFrame: 4,
           spread: 4,
@@ -859,17 +866,25 @@ export class PlayerRagdoll {
     }
 
     const pos = { x: body.position.x, y: body.position.y };
+    const wasDeadBefore = this.isDead;
+    if (partName === 'torso') {
+      this.health = 0;
+      this.isDead = true;
+    }
 
     vfxSystem.spawnFloatingText(pos.x, pos.y - 20, 'GIBBED!', '#ef233c', 20);
     vfxSystem.triggerHitStop(4);
-    vfxSystem.spawnSoul(pos.x, pos.y);
+    if (!wasDeadBefore && partName === 'torso') {
+      vfxSystem.spawnSoul(pos.x, pos.y);
+    }
 
-    // Emit 450 BLOOD cells in CA engine
+    // Emit 60 BLOOD cells in CA engine
     if (caEngine) {
       caEngine.spawnCircle(pos.x, pos.y, 45, CELL_TYPES.BLOOD, 60, 0, 0);
     }
 
-    // Remove the part body from Matter.js world
+    // Remove the part body and any stumps attached to it
+    this.stumps = this.stumps.filter((s) => s.parentBody !== body);
     Composite.remove(this.world, body);
     delete this.parts[partName];
 
@@ -966,6 +981,15 @@ export class PlayerRagdoll {
       Object.values(this.parts).forEach((p) => {
         if (p) Body.setAngularVelocity(p, p.angularVelocity * 0.65);
       });
+    }
+    if (this.state === 'BURNING' && this.burnTimerMs > 0) {
+      this.burnTimerMs = Math.max(0, this.burnTimerMs - dtMs);
+      if (this.burnTimerMs === 0) {
+        this.state = this.sanityStage === 'INSANE' ? 'PANIC' : 'CALM';
+        Object.keys(this.parts).forEach((k) => {
+          if (this.partTints[k] === '#f97316') delete this.partTints[k];
+        });
+      }
     }
     if (this.state === 'LEVITATING') {
       this.levitateTimerMs = Math.max(0, (this.levitateTimerMs || 0) - dtMs);
@@ -1103,7 +1127,7 @@ export class PlayerRagdoll {
         }
       });
 
-      this.stumps = this.stumps.filter((s) => s.bloodTicks > 0);
+      this.stumps = this.stumps.filter((s) => s.bloodTicks > 0 && Object.values(this.parts).includes(s.parentBody));
     }
 
     // 5. Clean up decaying meat chunks
@@ -1117,7 +1141,7 @@ export class PlayerRagdoll {
   }
 
   // 100% Procedural Pixel Limb & Hat Rendering
-  render(ctx) {
+  render(ctx, timeMs = 0) {
     const p = this.parts;
     const c = this.colors;
 
@@ -1127,15 +1151,16 @@ export class PlayerRagdoll {
       ctx.save();
       ctx.translate(body.position.x, body.position.y);
       ctx.rotate(body.angle);
-      ctx.scale(pScale.x, pScale.y);
+
+      if (this.state === 'SQUASHED') {
+        ctx.scale(Math.min(3.2, Math.max(1.0, pScale.x * 2.2)), Math.max(0.14, pScale.y * 0.16));
+      } else {
+        ctx.scale(pScale.x, pScale.y);
+      }
 
       // Idle chest breathing
       if (body === p.torso && !this.isDead && this.state !== 'SQUASHED') {
         ctx.scale(1.0, this.breathScale || 1.0);
-      }
-
-      if (this.state === 'SQUASHED') {
-        ctx.scale(3.2, 0.16);
       }
 
       // Terraria Hurt Flash White/Red
@@ -1165,7 +1190,16 @@ export class PlayerRagdoll {
         ctx.strokeRect(-w / 2, -h / 2, w, h);
       }
 
-      if (this.state === 'LEVITATING') {
+      if (this.state === 'BURNING' && this.burnTimerMs > 0) {
+      this.burnTimerMs = Math.max(0, this.burnTimerMs - dtMs);
+      if (this.burnTimerMs === 0) {
+        this.state = this.sanityStage === 'INSANE' ? 'PANIC' : 'CALM';
+        Object.keys(this.parts).forEach((k) => {
+          if (this.partTints[k] === '#f97316') delete this.partTints[k];
+        });
+      }
+    }
+    if (this.state === 'LEVITATING') {
         ctx.save();
         ctx.strokeStyle = '#c084fc';
         ctx.lineWidth = 1.5;
@@ -1176,8 +1210,10 @@ export class PlayerRagdoll {
       }
 
       if (this.state === 'BURNING') {
-        ctx.fillStyle = random() > 0.5 ? '#ff4500' : '#ffd700';
-        ctx.fillRect(-w / 2 + random() * w, -h / 2 - 6, 4, 6);
+        const flicker = Math.sin((this.insanityTimer || 0) * 0.65 + (body.id || 0));
+        ctx.fillStyle = flicker > 0 ? '#ff4500' : '#ffd700';
+        const fx = -w / 2 + ((Math.sin((this.insanityTimer || 0) * 0.37 + (body.id || 0)) * 0.5 + 0.5) * w);
+        ctx.fillRect(fx, -h / 2 - 6, 4, 6);
       }
 
       ctx.restore();
@@ -1240,10 +1276,10 @@ export class PlayerRagdoll {
       ctx.save();
       ctx.translate(p.head.position.x, p.head.position.y);
       ctx.rotate(p.head.angle);
-      ctx.scale(headScale.x, headScale.y);
-
       if (this.state === 'SQUASHED') {
-        ctx.scale(3.2, 0.16);
+        ctx.scale(Math.min(3.2, Math.max(1.0, headScale.x * 2.2)), Math.max(0.14, headScale.y * 0.16));
+      } else {
+        ctx.scale(headScale.x, headScale.y);
       }
 
       // Hurt flash or skin tint
@@ -1330,7 +1366,9 @@ export class PlayerRagdoll {
         ctx.arc(6, -2, 3.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ef4444';
-        ctx.fillRect(5 + (random() - 0.5) * 1.5, -3 + (random() - 0.5) * 1.5, 2, 2);
+        const tx = Math.sin(this.insanityAuraAngle * 5.3) * 0.75;
+        const ty = Math.cos(this.insanityAuraAngle * 6.7) * 0.75;
+        ctx.fillRect(5 + tx, -3 + ty, 2, 2);
 
         // Manic jagged grin with teeth
         ctx.fillStyle = '#000000';
@@ -1390,7 +1428,7 @@ export class PlayerRagdoll {
         // ========================================================
         // STAGE 1: SANE / HOPEFUL (Normal living human)
         // ========================================================
-        const isBlinking = (Math.floor(performance.now() / 140) % 24) === 0;
+        const isBlinking = (Math.floor((timeMs || ((this.insanityTimer || 0) * 16.67)) / 140) % 24) === 0;
         if (isBlinking) {
           ctx.strokeStyle = '#000000';
           ctx.lineWidth = 2;

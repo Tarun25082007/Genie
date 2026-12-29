@@ -175,21 +175,22 @@ export default function SettingsModal({
     setTestStatus({ loading: true, message: 'Testing connection...' });
     const currentProvider = settings.provider || 'groq';
     const creds = settings.credentials || {};
+    const currentStage2 = deriveStage2Provider(currentProvider, creds);
 
     let targetModel = creds.model;
     if (currentProvider === 'ollama_weak') {
       targetModel = creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL;
     }
 
-    const isOllama = currentProvider === 'ollama_weak' || currentProvider === 'ollama';
     const hybridGroqKey =
-      isOllama && creds.ollamaStage2Mode === 'hybrid_groq'
+      currentStage2 === 'groq'
         ? (creds.groqApiKey || safeGetSessionItem('genie_groqApiKey') || '')
         : '';
     const hybridGeminiKey =
-      isOllama && creds.ollamaStage2Mode === 'hybrid_gemini'
+      currentStage2 === 'gemini'
         ? (creds.geminiApiKey || safeGetSessionItem('genie_geminiApiKey') || '')
         : '';
+    const stage2Model = currentStage2 === 'ollama_weak' ? (creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL) : '';
 
     const res = await testProviderConnection(
       currentProvider,
@@ -197,7 +198,9 @@ export default function SettingsModal({
       creds.endpoint,
       targetModel,
       hybridGroqKey,
-      hybridGeminiKey
+      hybridGeminiKey,
+      currentStage2,
+      stage2Model
     );
 
     setTestStatus({
@@ -311,7 +314,7 @@ export default function SettingsModal({
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono truncate">
                 {provider === stage2Provider
                   ? `SINGLE: ${labelForStage1(provider)}`
-                  : `${provider.toUpperCase()} → ${stage2Provider.toUpperCase()}`}
+                  : `${labelForStage1(provider).toUpperCase()} → ${labelForStage2(stage2Provider).toUpperCase()}`}
               </span>
             </div>
 
@@ -407,7 +410,7 @@ export default function SettingsModal({
                   <input
                     type="text"
                     placeholder="http://localhost:11434"
-                    value={creds.endpoint || 'http://localhost:11434'}
+                    value={creds.endpoint ?? 'http://localhost:11434'}
                     onChange={(e) => handleCredentialChange('endpoint', e.target.value)}
                     className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-amber-400"
                   />
@@ -421,7 +424,7 @@ export default function SettingsModal({
                     <input
                       type="text"
                       placeholder={DEFAULT_OLLAMA_MODEL}
-                      value={creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL}
+                      value={creds.ollamaWeakModel ?? DEFAULT_OLLAMA_MODEL}
                       onChange={(e) => handleCredentialChange('ollamaWeakModel', e.target.value)}
                       className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-emerald-400"
                     />

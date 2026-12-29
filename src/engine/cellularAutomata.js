@@ -115,7 +115,8 @@ export class CellularAutomataEngine {
       spread: emitter.spread || 4,
       vx: emitter.vx || 0,
       vy: emitter.vy || 0,
-      framesRemaining: emitter.framesRemaining || 120
+      framesRemaining: emitter.framesRemaining || 120,
+      isAlive: typeof emitter.isAlive === 'function' ? emitter.isAlive : null
     });
   }
 
@@ -293,6 +294,10 @@ export class CellularAutomataEngine {
     // 1. Process Active Emitters (e.g. Severed Stump Blood)
     for (let e = 0; e < this.activeEmitters.length; e++) {
       const em = this.activeEmitters[e];
+      if (em.isAlive && !em.isAlive()) {
+        em.framesRemaining = 0;
+        continue;
+      }
       if (em.framesRemaining > 0) {
         em.framesRemaining--;
         let emX = em.x;
@@ -306,12 +311,17 @@ export class CellularAutomataEngine {
         const cx = Math.max(0, Math.min(319, Math.floor(emX / 3)));
         const cy = Math.max(0, Math.min(179, Math.floor(emY / 3)));
 
+        let defaultLife = 0;
+        if (em.type === CELL_TYPES.FIRE) defaultLife = 16 + Math.floor(random() * 24);
+        else if (em.type === CELL_TYPES.SPARK) defaultLife = 8 + Math.floor(random() * 12);
+        else if (em.type === CELL_TYPES.SMOKE) defaultLife = 32 + Math.floor(random() * 28);
+
         for (let k = 0; k < em.countPerFrame; k++) {
           const gx = Math.max(0, Math.min(319, cx + Math.floor((random() - 0.5) * em.spread)));
           const gy = Math.max(0, Math.min(179, cy + Math.floor((random() - 0.5) * em.spread)));
           const jx = em.vx + (random() - 0.5) * 3.5;
           const jy = em.vy + (random() - 0.5) * 3.5;
-          this.set(gx, gy, em.type, 0, jx, jy);
+          this.set(gx, gy, em.type, defaultLife, jx, jy);
         }
       }
     }
@@ -761,7 +771,7 @@ export class CellularAutomataEngine {
   }
 
   updateLava(x, y, idx, stamp = this.frameCount) {
-    // 1. Melt ice, ignite oil
+    // 1. Melt ice, ignite oil, cool on contact with water
     const reactLava = (nIdx) => {
       if (this.cells[nIdx] === CELL_TYPES.ICE) {
         this.cells[nIdx] = CELL_TYPES.WATER;
@@ -769,6 +779,11 @@ export class CellularAutomataEngine {
       } else if (this.cells[nIdx] === CELL_TYPES.OIL) {
         this.cells[nIdx] = CELL_TYPES.FIRE;
         this.life[nIdx] = 60;
+        this.stepStamp[nIdx] = stamp;
+      } else if (this.cells[nIdx] === CELL_TYPES.WATER) {
+        this.cells[idx] = CELL_TYPES.WALL;
+        this.cells[nIdx] = CELL_TYPES.SMOKE;
+        this.life[nIdx] = 30;
         this.stepStamp[nIdx] = stamp;
       }
     };

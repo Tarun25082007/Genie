@@ -213,6 +213,7 @@ export function getOffscreenPixelSprite(spriteDef, pixelSize = 3) {
   canvas.width = cols * pixelSize;
   canvas.height = rows * pixelSize;
   const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
   ctx.imageSmoothingEnabled = false;
 
   for (let r = 0; r < rows; r++) {
@@ -385,7 +386,8 @@ export function createPropFromVerb(params = {}, customPropDef = null) {
     } else {
       // Pure geometric primitive when no custom pixel matrix is supplied
       const scale = cleanScale(4);
-      const color = typeof params.color === 'string' && params.color.trim() ? params.color.trim() : '#64748b';
+      const rawColor = typeof params.color === 'string' ? params.color.trim() : '';
+      const color = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(rawColor) ? rawColor : '#64748b';
       if (params.shape === 'circle') {
         const r = posNum(params.radius, 8 * scale, 6, 160);
         const clampedX = Math.max(36 + r + 4, Math.min(924 - r - 4, rawX));

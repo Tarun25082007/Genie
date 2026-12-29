@@ -15,7 +15,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 
-export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceBaseFreq, onDismiss, isExecuting = false }) {
+export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceBaseFreq, onDismiss, isExecuting = false, suppressAutoExpand = false }) {
   const [displayedText, setDisplayedText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [showLegalBreakdown, setShowLegalBreakdown] = useState(false);
@@ -31,7 +31,7 @@ export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceB
   const rawScore = Number(dialogue?.loopholeScore);
   const loopholeScore = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, rawScore)) : 95;
   const loopholeExplanation = dialogue?.loopholeExplanation || '';
-  const survived = dialogue?.survived ?? (loopholeScore >= 80);
+  const survived = dialogue?.survived ?? (loopholeScore >= 50);
   const rawPitch = Number(dialogue?.voicePitch);
   const voicePitch = Number.isFinite(rawPitch) ? Math.max(0.5, Math.min(1.8, rawPitch)) : 1.0;
   const rawBaseFreq = Number(dialogue?.voiceBaseFreq ?? propVoiceBaseFreq ?? theme?.voiceBaseFreq ?? 130);
@@ -40,13 +40,13 @@ export default function DialogueBox({ dialogue, theme, voiceBaseFreq: propVoiceB
   // Auto-collapse and minimize dialogue during active choreography execution
   // so the player gets a 100% unobstructed view of the physics slapstick and animations
   useEffect(() => {
-    if (isExecuting) {
+    if (isExecuting || suppressAutoExpand) {
       setShowLegalBreakdown(false);
       setIsMinimized(true);
     } else if (dialogue) {
       setIsMinimized(false);
     }
-  }, [isExecuting, dialogue]);
+  }, [isExecuting, suppressAutoExpand, dialogue]);
 
   useEffect(() => {
     if (!fullText) {

@@ -1271,3 +1271,88 @@ test('Regression: Ollama timeout and external cancel abort hung res.json() body 
     globalThis.setTimeout = originalSetTimeout;
   }
 });
+
+test('Regression: Mixed cloud pre-validates Stage 2 key, hybrid 401 fails fast, and Groq aborts hung body', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalSetTimeout = globalThis.setTimeout;
+  try {
+    // 1. Groq -> Gemini without Gemini key must reject BEFORE making any Stage 1 fetch call
+    let fetchCount = 0;
+    globalThis.fetch = async () => {
+      fetchCount++;
+      throw new Error('Should not have called fetch');
+    };
+    await assert.rejects(
+      () => interpretWishWithDirector('I want a crown', 'groq', {
+        apiKey: 'gsk_stage1',
+        groqApiKey: 'gsk_stage1',
+        geminiApiKey: '',
+        stage2Provider: 'gemini'
+      }),
+      /Missing Gemini API key for Executing Model/
+    );
+    assert.equal(fetchCount, 0);
+
+    // 2. Hybrid Stage 2 401 auth error must fail loudly instead of falling back to local Ollama
+    let hybridCalls = 0;
+    globalThis.fetch = async (url) => {
+      hybridCalls++;
+      if (String(url).includes('/api/generate')) {
+        return {
+          ok: true,
+          json: async () => ({
+            response: JSON.stringify({
+              survived: true,
+              loophole_score: 70,
+              genie_taunt: 'Enjoy your brick.',
+              loophole_explanation: 'Heavy literalism.',
+              prop_visual_spec: 'brick',
+              anim_style: 'PULSE_GLOW',
+              animation_script: 'Act 1 spawn'
+            })
+          })
+        };
+      }
+      return {
+        ok: false,
+        status: 401,
+        statusText: 'Unauthorized',
+        text: async () => JSON.stringify({ error: { message: 'Invalid API Key' } }),
+        json: async () => ({})
+      };
+    };
+    await assert.rejects(
+      () => interpretWishWithDirector('I want a brick', 'ollama_weak', {
+        endpoint: 'http://127.0.0.1:11434',
+        ollamaStage2Mode: 'hybrid_groq',
+        groqApiKey: 'gsk_bad_key'
+      }),
+      /401/
+    );
+    assert.equal(hybridCalls, 2);
+
+    // 3. Groq hung res.json() body read aborts on timeout
+    globalThis.setTimeout = (fn, ms, ...args) => originalSetTimeout(fn, ms === 20000 ? 15 : ms, ...args);
+    let groqAborted = false;
+    globalThis.fetch = async (_url, opts) => {
+      opts.signal?.addEventListener('abort', () => { groqAborted = true; }, { once: true });
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: () => new Promise(() => {}),
+        text: async () => ''
+      };
+    };
+    await assert.rejects(
+      () => interpretWishWithDirector('I want a duck', 'groq', {
+        apiKey: 'gsk_test_key'
+      }),
+      /timed out after 20s/
+    );
+    assert.equal(groqAborted, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.setTimeout = originalSetTimeout;
+  }
+});

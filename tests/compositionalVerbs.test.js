@@ -414,3 +414,42 @@ test('Regression: ENCAGE_PLAYER static cage bars are ignored by resolvePropTarge
   assert.deepEqual(allTargets, [dynProp]);
   assert.equal(MAX_TOTAL_PROPS, 48);
 });
+
+test('Regression: LASER_SWEEP throttles damage, projectiles expire, squash zeroes health, and non-lethal BURN extinguishes', () => {
+  const { engine, ragdoll, props, cellular } = setupSandboxWorld();
+
+  // 1. LASER_SWEEP deals throttled damage (not every 16ms tick)
+  const hazards = [];
+  registerArenaHazard(hazards, {
+    hazard: 'LASER_SWEEP',
+    start_x: ragdoll.parts.rightArm.position.x,
+    end_x: ragdoll.parts.rightArm.position.x,
+    duration_ms: 1000
+  }, { engine, ragdoll, props, cellular, isHarmless: false });
+  for (let i = 0; i < 6; i++) {
+    stepArenaHazards(hazards, { engine, ragdoll, props, cellular, isHarmless: false }, 16.67);
+  }
+  assert.equal(ragdoll.health, 82, 'LASER_SWEEP should damage once per cooldown window (100 - 18 = 82), not every tick');
+
+  // 2. Non-lethal BURN auto-extinguishes after duration_ms
+  ragdoll.resurrect(480, 440, null, { silent: true });
+  ragdoll.applyStateCommand({ state: 'BURN', nonLethal: true, duration_ms: 600 }, cellular, null);
+  assert.equal(ragdoll.state, 'BURNING');
+  for (let i = 0; i < 40; i++) {
+    ragdoll.update(cellular, 960, 540, null, 20, { isHarmless: true });
+  }
+  assert.notEqual(ragdoll.state, 'BURNING', 'Non-lethal BURN should auto-extinguish');
+
+  // 3. squash() zeroes health when killing
+  ragdoll.squash(cellular, null);
+  assert.equal(ragdoll.isDead, true);
+  assert.equal(ragdoll.health, 0);
+
+  // 4. Temporary projectiles expire even when hazardsState is empty
+  const proj = Bodies.circle(300, 300, 9, { label: 'prop_projectile' });
+  proj.customData = { propType: 'projectile', isProjectile: true, lifeMs: 100 };
+  props.push(proj);
+  World.add(engine.world, proj);
+  stepArenaHazards([], { engine, ragdoll, props, cellular }, 150);
+  assert.equal(props.includes(proj), false, 'Expired projectile should be removed from props');
+});

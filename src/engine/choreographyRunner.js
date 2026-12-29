@@ -260,7 +260,7 @@ export class ChoreographyRunner {
 
       case 'ARENA_HAZARD':
         // Dynamic environmental transformations beyond just dropping the floor
-        // hazard: 'FLOOD_LAVA' | 'FLOOD_ACID' | 'FLOOD_GOLD' | 'ACID_RAIN' | 'METEOR_SHOWER' | 'LASER_SWEEP' | 'ENCAGE_PLAYER'
+        // hazard: 'FLOOD_LAVA' | 'FLOOD_ACID' | 'FLOOD_WATER' | 'FLOOD_GOLD' | 'ACID_RAIN' | 'METEOR_SHOWER' | 'LASER_SWEEP' | 'ENCAGE_PLAYER'
         if (this.handlers.onArenaHazard) {
           this.handlers.onArenaHazard(params);
         }

@@ -762,7 +762,17 @@ export default function GameCanvas({
 
           Engine.update(engine, FIXED_STEP_MS);
 
-          // Safety clamp: keep ragdoll parts inside the visible arena (unless floor deleted)
+          // Release mouse drag if the dragged body was exploded or culled
+          const mc = mouseConstraintRef.current;
+          if (mc?.body && !engine.world.bodies.includes(mc.body)) {
+            mc.body = null;
+            if (mc.constraint) {
+              mc.constraint.bodyB = null;
+              mc.constraint.pointB = { x: 0, y: 0 };
+            }
+          }
+
+          // Safety clamp: keep ragdoll parts inside the visible arena (freeze fallen parts past y=700 when floor deleted)
           Object.values(ragdoll?.parts || {}).forEach((b) => {
             if (!b || b.isStatic) return;
             let clamped = false;
@@ -775,6 +785,7 @@ export default function GameCanvas({
             if (nx > 918) { nx = 918; vx = -Math.abs(vx) * 0.3; clamped = true; }
             if (ny < 44) { ny = 44; vy = Math.max(0, Math.abs(vy) * 0.25); clamped = true; }
             if (!mods.deleteFloor && ny > 498) { ny = 498; vy = Math.min(0, -Math.abs(vy) * 0.2); clamped = true; }
+            else if (mods.deleteFloor && ny > 700) { ny = 700; vx = 0; vy = 0; clamped = true; }
 
             if (clamped) {
               Body.setPosition(b, { x: nx, y: ny });
@@ -782,9 +793,15 @@ export default function GameCanvas({
             }
           });
 
-          // Prevent props from vertically escaping above ceiling or tunneling past floor using scaled half-height
-          propsRef.current.forEach((b) => {
-            if (!b || b.isStatic) return;
+          // Cull props that fall off-screen when floor is deleted; otherwise clamp inside chamber bounds
+          for (let pi = propsRef.current.length - 1; pi >= 0; pi--) {
+            const b = propsRef.current[pi];
+            if (!b || b.isStatic) continue;
+            if (mods.deleteFloor && b.position.y > 720) {
+              World.remove(engine.world, b);
+              propsRef.current.splice(pi, 1);
+              continue;
+            }
             const boundsH = b.bounds ? (b.bounds.max.y - b.bounds.min.y) : 0;
             const halfH = Math.max(
               8,
@@ -804,7 +821,7 @@ export default function GameCanvas({
               Body.setPosition(b, { x: b.position.x, y: maxY });
               Body.setVelocity(b, { x: b.velocity.x, y: Math.min(0, -Math.abs(b.velocity.y) * 0.1) });
             }
-          });
+          }
 
           // Update Cellular Automata Grid & Bidirectional Solid/Fluid/Thermal Coupling
           if (cellular) {
@@ -1009,7 +1026,7 @@ export default function GameCanvas({
         const hy = mods.blackHole.y;
         mCtx.save();
         mCtx.translate(hx, hy);
-        const t = performance.now() * 0.005;
+        const t = currentTime * 0.005;
         mCtx.rotate(t);
 
         const vortexGrad = mCtx.createRadialGradient(0, 0, 8, 0, 0, 75);
@@ -1083,7 +1100,7 @@ export default function GameCanvas({
 
       // Render Matter Ragdoll
       if (ragdoll) {
-        ragdoll.render(mCtx);
+        ragdoll.render(mCtx, currentTime);
       }
 
       // Render Active Arena Hazards (e.g., Laser Sweep beams)
@@ -1169,8 +1186,10 @@ export default function GameCanvas({
       const steps = 7;
       for (let s = 1; s <= steps; s++) {
         const t = s / steps;
-        const lx = (genie.x + 24) + (480 - (genie.x + 24)) * t + (random() - 0.5) * 16;
-        const ly = (genie.y - 24) + (80 - (genie.y - 24)) * t + (random() - 0.5) * 16;
+        const jitterX = Math.sin(currentTime * 0.02 + s * 2.7) * 8;
+        const jitterY = Math.cos(currentTime * 0.023 + s * 3.1) * 8;
+        const lx = (genie.x + 24) + (480 - (genie.x + 24)) * t + jitterX;
+        const ly = (genie.y - 24) + (80 - (genie.y - 24)) * t + jitterY;
         ctx.lineTo(lx, ly);
       }
       ctx.stroke();

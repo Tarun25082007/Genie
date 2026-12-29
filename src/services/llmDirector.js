@@ -829,7 +829,7 @@ export async function interpretWishWithDirector(
           stage2UsedModel = `groq:${credentials.groqHybridModel || 'llama-3.1-8b-instant'}`;
           usedHybridGroq = true;
         } catch (hybridErr) {
-          if (isAbortError(hybridErr)) throw hybridErr;
+          if (isAbortError(hybridErr) || isCloudAuthError(hybridErr)) throw hybridErr;
           console.warn(`Hybrid Groq Stage 2 failed (${hybridErr?.message}); retrying on local LLM ${weakModel}`);
         }
       } else if (stage2Mode === 'hybrid_gemini' && isOnline && candidateHybridGeminiKey) {
@@ -842,7 +842,7 @@ export async function interpretWishWithDirector(
           stage2UsedModel = `gemini:${geminiModel}`;
           usedHybridGemini = true;
         } catch (hybridErr) {
-          if (isAbortError(hybridErr)) throw hybridErr;
+          if (isAbortError(hybridErr) || isCloudAuthError(hybridErr)) throw hybridErr;
           console.warn(`Hybrid Gemini Stage 2 failed (${hybridErr?.message}); retrying on local LLM ${weakModel}`);
         }
       }
@@ -889,6 +889,20 @@ export async function interpretWishWithDirector(
     const candidateGroqKey = (credentials.groqApiKey || (provider === 'groq' ? resolvedApiKey : '')).trim();
     const candidateGeminiKey = (credentials.geminiApiKey || (provider === 'gemini' ? resolvedApiKey : '')).trim();
 
+    // Pre-validate Stage 2 credentials/endpoint before spending Stage 1 tokens
+    let validatedOllamaEndpoint = '';
+    if (explicitStage2 === 'groq' && !candidateGroqKey) {
+      throw new Error('Missing Groq API key for Executing Model. Open Settings to configure your Groq API key.');
+    }
+    if (explicitStage2 === 'gemini' && !candidateGeminiKey) {
+      throw new Error('Missing Gemini API key for Executing Model. Open Settings to configure your Gemini API key.');
+    }
+    if (explicitStage2 === 'ollama_weak') {
+      validatedOllamaEndpoint = validateOllamaEndpoint(
+        credentials.endpoint || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_ENDPOINT) || 'http://localhost:11434'
+      );
+    }
+
     onProgress?.('Reading the fine print...');
     let stage1Raw = '';
     if (provider === 'groq') {
@@ -918,28 +932,19 @@ export async function interpretWishWithDirector(
     let stage2Raw = '';
     let stage2UsedModel = explicitStage2;
     if (explicitStage2 === 'groq') {
-      if (!candidateGroqKey) {
-        throw new Error('Missing Groq API key for Executing Model. Open Settings to configure your Groq API key.');
-      }
       onProgress?.('Sealing the pact...');
       stage2UsedModel = `groq:${credentials.groqHybridModel || 'llama-3.1-8b-instant'}`;
       stage2Raw = await queryGroqStage2(candidateGroqKey, stage2Prompt, credentials.groqHybridModel || 'llama-3.1-8b-instant', signal);
     } else if (explicitStage2 === 'gemini') {
-      if (!candidateGeminiKey) {
-        throw new Error('Missing Gemini API key for Executing Model. Open Settings to configure your Gemini API key.');
-      }
       onProgress?.('Sealing the pact...');
       const geminiModel = credentials.geminiHybridModel || DEFAULT_GEMINI_MODEL;
       stage2UsedModel = `gemini:${geminiModel}`;
       stage2Raw = await queryGeminiStage2(candidateGeminiKey, stage2Prompt, geminiModel, signal);
     } else {
-      const endpoint = validateOllamaEndpoint(
-        credentials.endpoint || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_ENDPOINT) || 'http://localhost:11434'
-      );
       const weakModel = credentials.ollamaWeakModel || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_OLLAMA_WEAK_MODEL) || DEFAULT_OLLAMA_MODEL;
       onProgress?.('Sealing the pact...');
       stage2UsedModel = weakModel;
-      stage2Raw = await queryOllama(cleanWish, endpoint, weakModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 1, {
+      stage2Raw = await queryOllama(cleanWish, validatedOllamaEndpoint, weakModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 1, {
         numPredict: 1400,
         temperature: 0.7,
         prompt: stage2Prompt,
@@ -1007,6 +1012,27 @@ export async function interpretWishWithDirector(
   };
 }
 
+function isCloudAuthError(err) {
+  return /\b(?:HTTP |failed \()(?:401|403)\b/i.test(String(err?.message || ''));
+}
+
+async function readResponseText(res) {
+  return {
+    ok: res.ok,
+    status: res.status,
+    statusText: res.statusText,
+    bodyText: await res.text()
+  };
+}
+
+function parseBodyJson(bodyText) {
+  try {
+    return JSON.parse(bodyText);
+  } catch {
+    return null;
+  }
+}
+
 function isGroqReasoningModel(modelName = '') {
   return /gpt-oss|qwen|r1|reasoning/i.test(String(modelName));
 }
@@ -1017,6 +1043,23 @@ function isGroqJsonValidationError(status, errText = '') {
 
 function isGroqDecommissionedError(errText = '') {
   return /model_decommissioned/i.test(String(errText));
+}
+
+async function readGroqResponse(res) {
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      statusText: res.statusText,
+      bodyText: await res.text()
+    };
+  }
+  return {
+    ok: true,
+    status: res.status,
+    statusText: res.statusText,
+    data: await res.json()
+  };
 }
 
 async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed = Date.now(), signal = null) {
@@ -1053,7 +1096,7 @@ async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed = Date
         'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify(payload)
-    }, 20000);
+    }, 20000, readGroqResponse);
   };
 
   let lastError = null;
@@ -1063,13 +1106,13 @@ async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed = Date
       let res = await sendRequest(m, { useJsonFormat: true, maxTokens: initialMaxTokens });
 
       if (!res.ok) {
-        let errText = await res.text();
+        let errText = res.bodyText ?? '';
         if (isGroqJsonValidationError(res.status, errText)) {
           // Retry once without strict json_object validation and with a larger budget
           // (reasoning models like openai/gpt-oss-120b can truncate or emit preamble under json_object).
           res = await sendRequest(m, { useJsonFormat: false, maxTokens: 4096 });
           if (!res.ok) {
-            errText = await res.text();
+            errText = res.bodyText ?? '';
           }
         }
         if (!res.ok) {
@@ -1087,9 +1130,10 @@ async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed = Date
         }
       }
 
-      const data = await res.json();
-      const content = data.choices?.[0]?.message?.content;
+      const data = res.data;
+      const content = data?.choices?.[0]?.message?.content;
       if (content) return content;
+      lastError = new Error(`Groq model ${m} returned empty content`);
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
@@ -1134,7 +1178,7 @@ async function queryGroqStage2(apiKey, stage2UserPrompt, model = 'llama-3.1-8b-i
         'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify(payload)
-    }, 15000);
+    }, 15000, readGroqResponse);
   };
 
   let lastError = null;
@@ -1144,11 +1188,11 @@ async function queryGroqStage2(apiKey, stage2UserPrompt, model = 'llama-3.1-8b-i
       let res = await sendRequest(m, { useJsonFormat: true, maxTokens: initialMaxTokens });
 
       if (!res.ok) {
-        let errText = await res.text();
+        let errText = res.bodyText ?? '';
         if (isGroqJsonValidationError(res.status, errText)) {
           res = await sendRequest(m, { useJsonFormat: false, maxTokens: 4096 });
           if (!res.ok) {
-            errText = await res.text();
+            errText = res.bodyText ?? '';
           }
         }
         if (!res.ok) {
@@ -1167,8 +1211,8 @@ async function queryGroqStage2(apiKey, stage2UserPrompt, model = 'llama-3.1-8b-i
         }
       }
 
-      const data = await res.json();
-      const content = data.choices?.[0]?.message?.content;
+      const data = res.data;
+      const content = data?.choices?.[0]?.message?.content;
       if (content) return content;
       lastError = new Error(`Groq Stage 2 (${m}) returned empty content`);
     } catch (err) {
@@ -1249,7 +1293,7 @@ async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Da
           includeThinking
         })
       })
-    }, 30000);
+    }, 30000, readGroqResponse);
   };
 
   let lastError = null;
@@ -1259,11 +1303,11 @@ async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Da
       let res = await sendRequest(targetModel, true);
 
       if (!res.ok) {
-        let errText = await res.text();
+        let errText = res.bodyText ?? '';
         if (res.status === 400 && /thinking/i.test(errText)) {
           res = await sendRequest(targetModel, false);
           if (!res.ok) {
-            errText = await res.text();
+            errText = res.bodyText ?? '';
           }
         }
         if (!res.ok) {
@@ -1276,7 +1320,7 @@ async function queryGemini(wishText, apiKey, model, systemPrompt, twistSeed = Da
         }
       }
 
-      const data = await res.json();
+      const data = res.data;
       const text = extractGeminiResponseText(data);
       if (text && parseJsonResponse(text)) {
         return text;
@@ -1323,7 +1367,7 @@ async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMIN
           includeThinking
         })
       })
-    }, 20000);
+    }, 20000, readGroqResponse);
   };
 
   let lastError = null;
@@ -1333,11 +1377,11 @@ async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMIN
       let res = await sendRequest(targetModel, true);
 
       if (!res.ok) {
-        let errText = await res.text();
+        let errText = res.bodyText ?? '';
         if (res.status === 400 && /thinking/i.test(errText)) {
           res = await sendRequest(targetModel, false);
           if (!res.ok) {
-            errText = await res.text();
+            errText = res.bodyText ?? '';
           }
         }
         if (!res.ok) {
@@ -1350,7 +1394,7 @@ async function queryGeminiStage2(apiKey, stage2UserPrompt, model = DEFAULT_GEMIN
         }
       }
 
-      const data = await res.json();
+      const data = res.data;
       const text = extractGeminiResponseText(data);
       if (text && parseJsonResponse(text)) {
         return text;
@@ -1699,8 +1743,43 @@ export function sanitizeDirectorSchema(rawText, originalWish) {
   };
 }
 
-export async function testProviderConnection(provider, apiKey, endpoint = '', targetModel = '', hybridGroqKey = '', hybridGeminiKey = '') {
+export async function testProviderConnection(
+  provider,
+  apiKey,
+  endpoint = '',
+  targetModel = '',
+  hybridGroqKey = '',
+  hybridGeminiKey = '',
+  stage2Provider = null,
+  stage2TargetModel = ''
+) {
   const resolvedApiKey = String(apiKey || '').trim();
+  const verifyStage2IfNeeded = async (stage1Label) => {
+    if (!stage2Provider || stage2Provider === provider) return null;
+    if (stage2Provider === 'groq') {
+      const s2Key = String(hybridGroqKey || '').trim();
+      if (!s2Key) return { success: false, message: `${stage1Label} ok, but Row 2 Groq API Key is required.` };
+      const r = await testProviderConnection('groq', s2Key);
+      return r.success
+        ? { success: true, message: `${stage1Label} & Row 2 Groq Cloud verified!` }
+        : { success: false, message: `${stage1Label} ok, but Row 2 failed: ${r.message}` };
+    }
+    if (stage2Provider === 'gemini') {
+      const s2Key = String(hybridGeminiKey || '').trim();
+      if (!s2Key) return { success: false, message: `${stage1Label} ok, but Row 2 Gemini API Key is required.` };
+      const r = await testProviderConnection('gemini', s2Key);
+      return r.success
+        ? { success: true, message: `${stage1Label} & Row 2 Gemini Cloud verified!` }
+        : { success: false, message: `${stage1Label} ok, but Row 2 failed: ${r.message}` };
+    }
+    if (stage2Provider === 'ollama_weak') {
+      const r = await testProviderConnection('ollama_weak', '', endpoint, stage2TargetModel || targetModel);
+      return r.success
+        ? { success: true, message: `${stage1Label} & Row 2 Local Model verified!` }
+        : { success: false, message: `${stage1Label} ok, but Row 2 Local Model failed: ${r.message}` };
+    }
+    return null;
+  };
 
   if (provider === 'groq') {
     if (!resolvedApiKey) return { success: false, message: 'Groq API Key is required.' };
@@ -1709,9 +1788,11 @@ export async function testProviderConnection(provider, apiKey, endpoint = '', ta
         headers: { 'Authorization': `Bearer ${resolvedApiKey}` }
       }, 6000);
       const label = targetModel ? ` (${targetModel})` : '';
-      return res.ok
-        ? { success: true, message: `Groq API connection verified!${label}` }
-        : { success: false, message: `Groq error (${res.status}): ${res.statusText || 'Request failed'}` };
+      if (!res.ok) {
+        return { success: false, message: `Groq error (${res.status}): ${res.statusText || 'Request failed'}` };
+      }
+      const s2Res = await verifyStage2IfNeeded('Groq Cloud');
+      return s2Res || { success: true, message: `Groq API connection verified!${label}` };
     } catch (err) {
       return { success: false, message: `Failed to connect to Groq: ${formatUpstreamError(err.message)}` };
     }
@@ -1726,9 +1807,11 @@ export async function testProviderConnection(provider, apiKey, endpoint = '', ta
         6000
       );
       const label = targetModel ? ` (${targetModel})` : '';
-      return res.ok
-        ? { success: true, message: `Google Gemini API connection verified!${label}` }
-        : { success: false, message: `Gemini error (${res.status}): ${res.statusText || 'Request failed'}` };
+      if (!res.ok) {
+        return { success: false, message: `Gemini error (${res.status}): ${res.statusText || 'Request failed'}` };
+      }
+      const s2Res = await verifyStage2IfNeeded('Google Gemini');
+      return s2Res || { success: true, message: `Google Gemini API connection verified!${label}` };
     } catch (err) {
       return { success: false, message: `Failed to connect to Gemini: ${formatUpstreamError(err.message)}` };
     }

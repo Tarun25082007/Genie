@@ -296,7 +296,8 @@ export function stepPropBehaviors(behaviorsState, context = {}, dtMs = 1000 / 60
             projectileType: projKey || 'SPARK',
             radius: 9,
             color: entry.params.color || projStyle?.color || '#f97316',
-            isProjectile: true
+            isProjectile: true,
+            lifeMs: 2200
           };
           Body.setVelocity(shot, { x: nx * shotSpeed, y: ny * shotSpeed });
           props.push(shot);
@@ -499,7 +500,7 @@ export function registerArenaHazard(hazardsState, params = {}, context = {}) {
     if (engine?.world) World.add(engine.world, cageBodies);
     if (cellular) cellular.spawnCircle(cx, 420, 48, CELL_TYPES.SPARK, 28);
     vfxSystem.spawnFloatingText(cx, 340, 'CAGED!', '#94a3b8', 18);
-    audioSynth?.playSafeImpact?.();
+    audioSynth?.playThud?.(1.1);
 
     return { id: nextHandleId++, hazard, bodies: cageBodies, instant: true };
   }
@@ -532,8 +533,21 @@ export function registerArenaHazard(hazardsState, params = {}, context = {}) {
 }
 
 export function stepArenaHazards(hazardsState, context = {}, dtMs = 1000 / 60) {
-  if (!Array.isArray(hazardsState) || hazardsState.length === 0) return;
   const { engine, ragdoll, props = [], cellular = null, isHarmless = false, audioSynth = null } = context;
+
+  // Expire temporary projectiles so they never permanently saturate MAX_TOTAL_PROPS
+  for (let pIdx = props.length - 1; pIdx >= 0; pIdx--) {
+    const p = props[pIdx];
+    if (p?.customData?.isProjectile && typeof p.customData.lifeMs === 'number') {
+      p.customData.lifeMs -= dtMs;
+      if (p.customData.lifeMs <= 0) {
+        if (engine?.world) World.remove(engine.world, p);
+        props.splice(pIdx, 1);
+      }
+    }
+  }
+
+  if (!Array.isArray(hazardsState) || hazardsState.length === 0) return;
 
   for (let i = hazardsState.length - 1; i >= 0; i--) {
     const hz = hazardsState[i];
@@ -647,6 +661,10 @@ export function stepArenaHazards(hazardsState, context = {}, dtMs = 1000 / 60) {
         }
 
         // Apply thermal knockback to ragdoll parts crossed by the vertical beam
+        const canApplyBeamDamage = hz.beamDamageCooldownMs === undefined || hz.beamDamageCooldownMs <= 0;
+        hz.beamDamageCooldownMs = Math.max(0, (hz.beamDamageCooldownMs || 0) - dtMs);
+        let damagedThisTick = false;
+
         if (ragdoll?.parts) {
           Object.entries(ragdoll.parts).forEach(([partKey, partBody]) => {
             if (!partBody) return;
@@ -655,9 +673,11 @@ export function stepArenaHazards(hazardsState, context = {}, dtMs = 1000 / 60) {
                 x: Math.sign(hz.endX - hz.startX || 1) * 0.004 * (partBody.mass || 2),
                 y: -0.002 * (partBody.mass || 2)
               });
-              if (!nonLethal && !ragdoll.isDead && partKey !== 'head' && partKey !== 'torso') {
+              if (!nonLethal && canApplyBeamDamage && !damagedThisTick && !ragdoll.isDead && partKey !== 'head' && partKey !== 'torso') {
+                damagedThisTick = true;
+                hz.beamDamageCooldownMs = 260;
                 ragdoll.burn?.(audioSynth);
-                ragdoll.takeDamage?.(8, partBody.position, audioSynth, cellular);
+                ragdoll.takeDamage?.(18, partBody.position, audioSynth, cellular);
               }
             }
           });

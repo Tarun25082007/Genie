@@ -1024,7 +1024,15 @@ export function saveCustomTheme(themeObj) {
  * Deletes a custom theme from localStorage
  */
 export function deleteCustomTheme(themeId) {
-  if (THEME_SETS[themeId]) return false; // Prevent deleting core themes
+  if (
+    !themeId ||
+    themeId === '__proto__' ||
+    themeId === 'constructor' ||
+    themeId === 'prototype' ||
+    THEME_SETS[themeId]
+  ) {
+    return false; // Prevent deleting core themes or prototype keys
+  }
   try {
     const stored = safeGetItem('genie_custom_themes');
     if (stored) {

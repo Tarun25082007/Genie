@@ -62,6 +62,14 @@ export class AudioSynth {
     }
   }
 
+  canPlaySfx() {
+    if (!this.ctx && typeof navigator !== 'undefined' && navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+      return false;
+    }
+    this.unlock();
+    return Boolean(this.ctx && this.ctx.state !== 'suspended' && !this.isMuted);
+  }
+
   setMasterVolume(val) {
     const clean = Number.isFinite(Number(val)) ? Number(val) : this.masterVolume;
     this.masterVolume = Math.max(0, Math.min(1, clean));
@@ -137,8 +145,7 @@ export class AudioSynth {
 
   // 2. Gore Crunch: white noise through bandpass (900Hz -> 180Hz over 180ms) + sawtooth thud (110Hz -> 35Hz)
   playGoreCrunch() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
 
     // Sawtooth bone thud
@@ -183,8 +190,7 @@ export class AudioSynth {
 
   // 3. Blood Spray: high-passed white noise (1800Hz) with modulated amplitude envelope over 350ms
   playBloodSpray() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
 
     const noise = this.createNoiseBuffer(0.35);
@@ -212,8 +218,7 @@ export class AudioSynth {
 
   // 4. Explosion: low-passed noise burst (600Hz -> 40Hz over 750ms) + sub-bass triangle drop (90Hz -> 20Hz)
   playExplosion() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
 
     // Sub-bass triangle drop
@@ -257,8 +262,7 @@ export class AudioSynth {
 
   // 5. Laser: sawtooth oscillator sweeping 1400Hz -> 120Hz over 280ms with pitch vibrato
   playLaser() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
 
     const osc = this.ctx.createOscillator();
@@ -289,8 +293,7 @@ export class AudioSynth {
 
   // 6. Demon Laugh: 5 descending staccato sawtooth notes scheduled sample-accurately on Web Audio clock
   playDemonLaugh(baseFreq = 130) {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
 
     const cleanBase = Math.max(40, Math.min(2000, Number.isFinite(Number(baseFreq)) ? Number(baseFreq) : 130));
     const intervals = [1.0, 0.92, 0.84, 0.74, 0.65];
@@ -325,8 +328,7 @@ export class AudioSynth {
 
   // 7. Wish Chime: Ascending major arpeggio (C5 -> E5 -> G5 -> C6) if survived; Dissonant tritone doom chord (C3 + F#3 + B3) if dead
   playWishChime(survived = true) {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
 
     if (survived) {
@@ -412,8 +414,7 @@ export class AudioSynth {
   }
 
   playThud(intensity = 1.0) {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
 
     const osc = this.ctx.createOscillator();
@@ -434,8 +435,7 @@ export class AudioSynth {
   }
 
   playCoin() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
 
     [1975.53, 2793.83].forEach((f, idx) => {
@@ -458,8 +458,7 @@ export class AudioSynth {
 
   // Stampede hoofbeats for charging deer herd
   playStampede() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
     for (let i = 0; i < 4; i++) {
       const osc = this.ctx.createOscillator();
@@ -481,8 +480,7 @@ export class AudioSynth {
 
   // Crystalline absolute zero flash freeze / glass shatter
   playFreeze() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
     [1200, 1600, 2400, 3200].forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
@@ -500,8 +498,7 @@ export class AudioSynth {
 
   // Paper flutter noise for blizzard of exam papers
   playPaperFlutter() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
     const noise = this.createNoiseBuffer(0.2);
     if (!noise) return;
@@ -532,8 +529,7 @@ export class AudioSynth {
 
   // Cartoon squashed splat sound
   playSplat() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -552,8 +548,7 @@ export class AudioSynth {
 
   // Boing rubber noodle stretch sound
   playBoing() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -573,8 +568,7 @@ export class AudioSynth {
 
   // Discordant Piano Crash (Catastrophic keys cluster)
   playPianoCrash() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
     const cluster = [130.81, 138.59, 146.83, 277.18, 293.66, 311.13, 554.37, 587.33, 622.25];
 
@@ -597,8 +591,7 @@ export class AudioSynth {
 
   // Resonant Deep Church Bell Gong
   playBellGong() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
     const bellFrequencies = [220, 440, 545, 680, 890];
 
@@ -621,8 +614,7 @@ export class AudioSynth {
 
   // High-voltage Plasma / Ki Disintegration Beam
   playLaserDisintegrate() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -649,8 +641,7 @@ export class AudioSynth {
 
   // Divine Golden Resurrection Chime (C5 -> E5 -> G5 -> C6 Arpeggio)
   playResurrectionChime() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
     const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
 
@@ -673,8 +664,7 @@ export class AudioSynth {
 
   // Dynamic mode-keyed outcome cue played on reveal/aftermath (never spoils the roll early)
   playOutcomeCue(outcomeMode = 'LITERAL', survived = true, isTrueEnding = false) {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
 
     if (isTrueEnding) {
@@ -749,8 +739,7 @@ export class AudioSynth {
 
   // Frantic Heartbeat for Insanity / Panic
   playHeartbeat() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
 
     // Lub-dub double thumping pulse
@@ -773,8 +762,7 @@ export class AudioSynth {
 
   // Quick manic giggle for madness stage
   playInsaneLaugh() {
-    this.unlock();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx()) return;
     const now = this.ctx.currentTime;
     const notes = [440, 554, 440, 659, 880];
 

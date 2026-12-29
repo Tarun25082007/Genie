@@ -267,4 +267,53 @@ test('App resets run to Wish 1 when dismissing or closing the 3rd wish certifica
     appSrc,
     /onClick=\{handleDismissCertificate\}\s*aria-label="Close certificate"/
   );
+  assert.match(appSrc, /if \(activeCertificate && !activeCertificate\.survived\)/);
+  assert.doesNotMatch(appSrc, /Fast mode \(top-right\)/i);
+  assert.match(appSrc, /theme\.name\.replace\(\/\^Set\\s\+\\d\+:\\s\*\/i,\s*''\)/);
+});
+
+test('Regression: SettingsModal badge hides OLLAMA_WEAK and preserves empty Ollama inputs', async () => {
+  const vite = await getVite();
+  const { default: SettingsModal } = await vite.ssrLoadModule('/src/components/SettingsModal.jsx');
+  const html = renderToStaticMarkup(
+    React.createElement(SettingsModal, {
+      settings: {
+        provider: 'ollama_weak',
+        credentials: {
+          endpoint: '',
+          ollamaWeakModel: '',
+          stage2Provider: 'groq',
+          ollamaStage2Mode: 'hybrid_groq',
+          groqApiKey: 'gsk_test_123'
+        },
+        masterVolume: 0.7,
+        sfxVolume: 0.8,
+        ambientVolume: 0.3,
+        isMuted: false
+      },
+      onUpdateSettings: () => {},
+      onClose: () => {}
+    })
+  );
+  assert.match(html, /LOCAL MODEL → GROQ CLOUD/);
+  assert.doesNotMatch(html, /OLLAMA_WEAK/);
+  assert.match(html, /placeholder="http:\/\/localhost:11434"[^>]*value=""/);
+});
+
+test('Regression: DialogueBox survival fallback aligns with 50+ threshold', async () => {
+  const vite = await getVite();
+  const { default: DialogueBox } = await vite.ssrLoadModule('/src/components/DialogueBox.jsx');
+  const { THEME_SETS } = await vite.ssrLoadModule('/src/data/themes.js');
+  const html = renderToStaticMarkup(
+    React.createElement(DialogueBox, {
+      dialogue: {
+        speaker: 'Al-Qadim',
+        text: 'Survived narrowly.',
+        loopholeScore: 60
+      },
+      theme: THEME_SETS.djinn_classic
+    })
+  );
+  assert.match(html, /text-emerald-400/);
+  assert.doesNotMatch(html, /text-rose-400/);
 });

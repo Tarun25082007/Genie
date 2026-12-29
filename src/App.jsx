@@ -72,7 +72,8 @@ export default function App() {
 
     const VALID_PROVIDERS = new Set(['ollama_weak', 'groq', 'gemini']);
     let savedProvider = safeGetItem('genie_provider');
-    if (!savedProvider || savedProvider === 'ollama_strong' || !VALID_PROVIDERS.has(savedProvider)) {
+    const migratedFromStrong = savedProvider === 'ollama_strong';
+    if (!savedProvider || migratedFromStrong || !VALID_PROVIDERS.has(savedProvider)) {
       savedProvider = 'groq';
       safeSetItem('genie_provider', 'groq');
     }
@@ -90,7 +91,7 @@ export default function App() {
 
     const rememberApiKeys = safeGetItem('genie_rememberApiKeys') === 'true';
     const rawStage2Mode = safeGetItem('genie_ollamaStage2Mode');
-    const savedStage2Mode = (rawStage2Mode === 'hybrid_groq' || rawStage2Mode === 'hybrid_gemini') ? rawStage2Mode : 'dual_local';
+    let savedStage2Mode = (rawStage2Mode === 'hybrid_groq' || rawStage2Mode === 'hybrid_gemini') ? rawStage2Mode : 'dual_local';
     const rawStage2Provider = safeGetItem('genie_stage2Provider');
     const VALID_STAGE2 = new Set(['ollama_weak', 'groq', 'gemini']);
     const savedStage2Provider = VALID_STAGE2.has(rawStage2Provider)
@@ -104,6 +105,10 @@ export default function App() {
       : savedStage2Mode === 'hybrid_gemini'
       ? 'gemini'
       : 'ollama_weak';
+    if (migratedFromStrong && !VALID_STAGE2.has(rawStage2Provider)) {
+      savedStage2Mode = savedStage2Provider === 'groq' ? 'hybrid_groq' : savedStage2Provider === 'gemini' ? 'hybrid_gemini' : 'dual_local';
+      safeSetItem('genie_ollamaStage2Mode', savedStage2Mode);
+    }
     // Load keys from sessionStorage first; fall back to localStorage when opted in (or legacy migration)
     const legacySharedKey = safeGetItem('genie_apiKey') || '';
     const storedGroqKey = safeGetItem('genie_groqApiKey') || '';
@@ -221,7 +226,7 @@ export default function App() {
     setIsExecuting(false);
     setCurrentDialogue({
       speaker: customization?.genie?.name || theme.name.split(':')[1]?.trim() || theme.name,
-      text: 'Wish cancelled. Try Fast mode (top-right) or a cloud provider in Settings for instant responses.',
+      text: 'Wish cancelled. Open Settings (top-right) to switch between Local Model, Groq Cloud, or Gemini 3.8.',
       loopholeScore: 100,
       loopholeExplanation: 'Request cancelled by player.',
       voicePitch: 1.0,
@@ -570,6 +575,11 @@ export default function App() {
       return;
     }
     audioSynth.playButton();
+    if (activeCertificate && !activeCertificate.survived) {
+      lastRunOutcomeRef.current = null;
+      setWishNumber(1);
+      setSurvivedWishesCount(0);
+    }
     setActiveCertificate(null);
     setIsCertificateMinimized(false);
   };
@@ -628,7 +638,7 @@ export default function App() {
             >
               <span>GENIE</span>
               <span className="text-[10px] text-slate-400 font-normal hidden sm:inline truncate">
-                {theme.name}
+                {theme.name.replace(/^Set\s+\d+:\s*/i, '')}
               </span>
             </h1>
           </div>
@@ -737,6 +747,7 @@ export default function App() {
           voiceBaseFreq={activeVoiceBaseFreq}
           onDismiss={() => setCurrentDialogue(null)}
           isExecuting={isExecuting}
+          suppressAutoExpand={Boolean(activeCertificate && !isCertificateMinimized)}
         />
 
         {/* Wish Input Bar Overlay */}
