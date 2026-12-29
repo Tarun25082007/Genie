@@ -45,8 +45,8 @@ if (-not (Test-Path "$PSScriptRoot\node_modules")) {
 
 # 3. Launch Vite Development Server & Open Browser
 Write-Host "`n[3/3] Launching Game Sandbox Server..." -ForegroundColor Yellow
-Write-Host "  -> Game URL: http://localhost:3000" -ForegroundColor Cyan
+Write-Host "  -> Game URL: http://127.0.0.1:3000" -ForegroundColor Cyan
 Write-Host "  -> Press Ctrl+C in this terminal window anytime to stop the server.`n" -ForegroundColor DarkGray
 
-# Start Vite dev server (vite.config.js opens http://localhost:3000 once listening)
+# Start Vite dev server (vite.config.js opens http://127.0.0.1:3000 once listening)
 npm run dev -- --port 3000

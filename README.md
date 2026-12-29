@@ -19,10 +19,10 @@ A dark-comedy, hyper-literal 2D physics sandbox game built with **React 18**, **
   - **Vague / Exploitable Wishes (`survived: false`):** Literally fulfills the exact wording via a monkey's-paw twist or triggers karmic 2D physics mayhem.
   - **Harmless Trolls & Airtight Clauses (`survived: true`):** Non-lethal monkey's-paw twists keep the vessel alive and advance toward multi-wish victory (`Wish N+1 / Max`).
 - **2-Row LLM Director Router (Thinking Model + Executing Model):**
-  - **Row 1 — Thinking Model (Stage 1: Wish Twist & Loophole Logic):** Choose `Ollama Strong` (`think: true`), `Ollama Weak` (`think: false`), `Groq Cloud`, or `Gemini 3.8`.
-  - **Row 2 — Executing Model (Stage 2: Sprite & Animation Compiler):** Choose `Ollama Weak` (local, `think: false`), `Groq Cloud`, or `Gemini 3.8`.
-  - Mix and match freely (e.g., `Ollama Strong → Groq Cloud`, `Groq Cloud → Ollama Weak`, `Ollama Strong → Gemini 3.8`), or pick the same cloud provider on both rows for a fast single-stage call.
-  - Includes Ollama `keep_alive: '30m'` with tighter timeouts (35s thinking pass auto-fallback to `think: false`, 45s fast passes) and Groq `gpt-oss` resilience (`reasoning_effort: 'low'`, `max_tokens: 4096`, and automatic retry without `response_format` on `json_validate_failed`).
+  - **Row 1 — Thinking Model (Stage 1: Wish Twist & Loophole Logic):** Choose `Local Model` (`think: false`), `Groq Cloud` (default), or `Gemini 3.8`.
+  - **Row 2 — Executing Model (Stage 2: Sprite & Animation Compiler):** Choose `Local Model` (`think: false`), `Groq Cloud` (default), or `Gemini 3.8`.
+  - Mix and match freely (e.g., `Local Model → Groq Cloud`, `Groq Cloud → Local Model`, `Local Model → Gemini 3.8`), or pick the same cloud provider on both rows for a fast single-stage call.
+  - Includes Ollama `keep_alive: '30m'` with `60s` Stage 1 / `120s` Stage 2 timeouts, full response-body timeout guards across both local and cloud providers, and Groq `gpt-oss` resilience (`reasoning_effort: 'low'`, `max_tokens: 4096`, and automatic retry without `response_format` on `json_validate_failed`).
 - **12 Atomic Choreography Verbs & Compositional Sub-Systems:**
   - `SPAWN_OBJECT`, `DESTROY_JOINT`, `APPLY_FORCE`, `MUTATE_PART`, `EMIT_PARTICLES`, `ATTACH_CONSTRAINT`, `WORLD_MODIFIER` (`GRAVITY`, `BLACK_HOLE`, `DELETE_FLOOR`, `CEILING_SPIKES`), `CAMERA_FX` (`SCREEN_SHAKE`, `RED_FLASH`, `RED_GORE_FLASH`, `SLOW_MOTION`, `ZOOM_ON_PLAYER`, `CRT_GLITCH`), `PROP_BEHAVIOR` (`CHARGE_PLAYER`, `HOMING_SWARM`, `ORBIT_PLAYER`, `SHOOT_PROJECTILES`, `GROW_CONTINUOUSLY`, `BOUNCE_CHAOS`), `TWEEN_PROP`, `RAGDOLL_STATE` (`BURN`, `FREEZE`, `STRETCH`, `SQUASH`, `PETRIFY_STONE`, `LEVITATE`, `MANIC_PANIC`), and `ARENA_HAZARD` (`FLOOD_LAVA`, `FLOOD_ACID`, `FLOOD_WATER`, `FLOOD_GOLD`, `ACID_RAIN`, `METEOR_SHOWER`, `LASER_SWEEP`, `ENCAGE_PLAYER`).
 - **100% Procedural Web Audio Synthesizer:**
@@ -57,9 +57,9 @@ Copy `.env.example` to `.env` if you want to customize local Ollama defaults:
 ```bash
 cp .env.example .env
 ```
-`.env` only reads local Ollama settings (`VITE_OLLAMA_ENDPOINT`, `VITE_OLLAMA_STRONG_MODEL`, `VITE_OLLAMA_WEAK_MODEL`). Do **not** place Groq or Gemini cloud API keys in `.env`—enter them inside the in-game Settings modal instead.
+`.env` only reads local Ollama settings (`VITE_OLLAMA_ENDPOINT`, `VITE_OLLAMA_WEAK_MODEL`). Do **not** place Groq or Gemini cloud API keys in `.env`—enter them inside the in-game Settings modal instead.
 
-Local Ollama endpoints are restricted to loopback addresses (`http://localhost` or `http://127.0.0.1`) to match the production CSP `connect-src` policy.
+Local Ollama endpoints are restricted to loopback addresses (`http(s)://localhost` or `http(s)://127.0.0.1`) to match the production CSP `connect-src` policy.
 
 If using local models with [Ollama](https://ollama.com/):
 ```bash
@@ -75,7 +75,7 @@ npm run build    # Build optimized production bundle to dist/
 npm run preview  # Serve production build locally
 ```
 
-On Windows, double-clicking `PLAY_GENIE.bat` (or running `start-genie.bat` / `start-genie.ps1`) checks Node.js, installs missing packages, opens `http://localhost:3000`, and starts the dev server (`stop-genie.bat` cleanly stops it).
+On Windows, double-clicking `PLAY_GENIE.bat` (or running `start-genie.bat` / `start-genie.ps1`) checks Node.js, installs missing packages, opens `http://127.0.0.1:3000`, and starts the dev server (`stop-genie.bat` stops the Vite server on port 3000).
 
 ---
 
@@ -99,8 +99,7 @@ tests/           Node test suites covering sprites, LLM director, choreography, 
 - Ollama endpoint validation restricts URLs to loopback hosts (`localhost` and `127.0.0.1`), matching the build-only Content Security Policy injected by `vite.config.js`.
 - Cloud API keys entered in Settings are stored in `sessionStorage` (tab-only) by default, and persisted to `localStorage` only when you opt in to **Remember my API keys on this device**.
 - Runtime settings are stored locally in browser storage:
-  - **Providers & Models:** `genie_provider`, `genie_stage2Provider`, `genie_geminiApiKey`, `genie_groqApiKey`, `genie_rememberApiKeys`, `genie_endpoint`, `genie_ollamaStrongModel`, `genie_ollamaWeakModel`, `genie_ollamaStage2Mode`, `genie_model_migrated_v2`
-  - **Customization:** `genie_theme_id`, `genie_custom_themes`, `genie_customization_v1`
+  - **Providers & Models:** `genie_provider`, `genie_stage2Provider`, `genie_geminiApiKey`, `genie_groqApiKey`, `genie_rememberApiKeys`, `genie_endpoint`, `genie_ollamaWeakModel`, `genie_ollamaStage2Mode`, `genie_model_migrated_v2`
   - **Audio & HUD:** `genie_masterVolume`, `genie_sfxVolume`, `genie_ambientVolume`, `genie_isMuted`, `genie_dialogue_pos`
 
 ---
