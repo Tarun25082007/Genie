@@ -782,31 +782,17 @@ export class AudioSynth {
     });
   }
 
-  startAmbientMusic(themeId = 'djinn') {
-    this.currentThemeId = themeId;
+  startAmbientMusic() {
     this.stopAmbientMusic();
 
-    const scales = {
-      djinn: [146.83, 155.56, 185.0, 196.0, 220.0, 233.08, 277.18, 293.66],
-      djinn_classic: [146.83, 155.56, 185.0, 196.0, 220.0, 233.08, 277.18, 293.66],
-      arabian: [146.83, 155.56, 185.0, 196.0, 220.0, 233.08, 277.18, 293.66],
-      arabian_nights: [146.83, 155.56, 185.0, 196.0, 220.0, 233.08, 277.18, 293.66],
-      cyberpunk: [110.0, 130.81, 146.83, 164.81, 196.0, 220.0],
-      cyberpunk_2099: [110.0, 130.81, 146.83, 164.81, 196.0, 220.0],
-      cosmic: [65.41, 69.3, 77.78, 87.31, 98.0],
-      cosmic_void: [65.41, 69.3, 77.78, 87.31, 98.0],
-      shenron: [164.81, 196.0, 220.0, 246.94, 293.66, 329.63, 392.0, 440.0],
-      shenron_dragon: [164.81, 196.0, 220.0, 246.94, 293.66, 329.63, 392.0, 440.0],
-      demon: [123.47, 130.81, 146.83, 164.81, 174.61, 196.0, 220.0, 246.94],
-      corporate_demon: [123.47, 130.81, 146.83, 164.81, 174.61, 196.0, 220.0, 246.94]
-    };
+    // Classic Djinn Phrygian dominant scale (D3 - D4)
+    const scale = [146.83, 155.56, 185.0, 196.0, 220.0, 233.08, 277.18, 293.66];
 
     let step = 0;
     this.ambientInterval = setInterval(() => {
       if (!this.ctx || this.isMuted || this.ambientVolume <= 0) return;
       if (this.ctx.state === 'suspended') return;
 
-      const scale = scales[this.currentThemeId] || scales.djinn;
       const freq = scale[step % scale.length];
       step = (step + 1) % scale.length;
 
@@ -817,12 +803,11 @@ export class AudioSynth {
       const gain = this.ctx.createGain();
       const filter = this.ctx.createBiquadFilter();
 
-      const isDemon = this.currentThemeId === 'demon' || this.currentThemeId === 'corporate_demon';
-      osc.type = isDemon ? 'sawtooth' : 'sine';
+      osc.type = 'sine';
       osc.frequency.setValueAtTime(actualFreq, now);
 
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(isDemon ? 400 : 850, now);
+      filter.frequency.setValueAtTime(850, now);
 
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.linearRampToValueAtTime(0.07, now + 0.3);

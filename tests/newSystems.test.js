@@ -2,9 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   OUTCOME_MODES,
-  rollOutcomeMode,
-  detectMetaWishLoophole,
-  buildOutcomeModeDirective,
+  normalizeOutcomeMode,
   validateAndRepairChoreography,
   validateOllamaEndpoint,
   clampTimelineBudget,
@@ -23,49 +21,73 @@ import {
 import { AudioSynth } from '../src/engine/audioSynth.js';
 import { VFXSystem } from '../src/engine/vfxSystem.js';
 
-test('rollOutcomeMode enforces 10% CINEMATIC / 80% LITERAL / 10% LETHAL and always forces LETHAL on Wish 3', () => {
-  assert.equal(rollOutcomeMode(1, 3, () => 0.00), OUTCOME_MODES.CINEMATIC);
-  assert.equal(rollOutcomeMode(1, 3, () => 0.099), OUTCOME_MODES.CINEMATIC);
-  assert.equal(rollOutcomeMode(1, 3, () => 0.10), OUTCOME_MODES.LITERAL);
-  assert.equal(rollOutcomeMode(2, 3, () => 0.899), OUTCOME_MODES.LITERAL);
-  assert.equal(rollOutcomeMode(2, 3, () => 0.90), OUTCOME_MODES.LETHAL);
-  assert.equal(rollOutcomeMode(2, 3, () => 0.999), OUTCOME_MODES.LETHAL);
-
-  // Final wish (Wish 3 of 3) MUST always return LETHAL regardless of RNG
-  assert.equal(rollOutcomeMode(3, 3, () => 0.0), OUTCOME_MODES.LETHAL);
-  assert.equal(rollOutcomeMode(3, 3, () => 0.5), OUTCOME_MODES.LETHAL);
-  assert.equal(rollOutcomeMode(3, 3, () => 0.99), OUTCOME_MODES.LETHAL);
+test('normalizeOutcomeMode aligns AI-chosen outcome_mode with survival without forcing odds', () => {
+  assert.equal(normalizeOutcomeMode('CINEMATIC', true), OUTCOME_MODES.CINEMATIC);
+  assert.equal(normalizeOutcomeMode('CINEMATIC', false), OUTCOME_MODES.LETHAL);
+  assert.equal(normalizeOutcomeMode('LITERAL', true), OUTCOME_MODES.LITERAL);
+  assert.equal(normalizeOutcomeMode('LETHAL', false), OUTCOME_MODES.LETHAL);
+  assert.equal(normalizeOutcomeMode('LETHAL', true), OUTCOME_MODES.LITERAL);
+  assert.equal(normalizeOutcomeMode(undefined, true), OUTCOME_MODES.LITERAL);
+  assert.equal(normalizeOutcomeMode(undefined, false), OUTCOME_MODES.LETHAL);
 });
 
-test('detectMetaWishLoophole catches meta-wish escapes on Wish 3 and ignores ordinary wishes', () => {
-  assert.equal(detectMetaWishLoophole('I wish to cancel the third wish and nullify this curse'), true);
-  assert.equal(detectMetaWishLoophole('cancel this wish'), true);
-  assert.equal(detectMetaWishLoophole('no more wishes'), true);
-  assert.equal(detectMetaWishLoophole('I wish you cannot kill me'), true);
-  assert.equal(detectMetaWishLoophole('Set me free from this pact'), true);
-  assert.equal(detectMetaWishLoophole('stop the rain'), false);
-  assert.equal(detectMetaWishLoophole('remove the anvil'), false);
-  assert.equal(detectMetaWishLoophole('I wish for 1kg of gold'), false);
-  assert.equal(detectMetaWishLoophole('Make me a sandwich'), false);
-  assert.equal(detectMetaWishLoophole('I want a sports car'), false);
-
-  const directive = buildOutcomeModeDirective(OUTCOME_MODES.LETHAL, 3, 3, true);
-  assert.match(directive, /SECRET_META_LOOPHOLE/);
-});
-
-test('validateAndRepairChoreography guarantees lethal execution on LETHAL and celebratory particles on CINEMATIC', () => {
-  const repairedLethal = validateAndRepairChoreography(
+test('validateAndRepairChoreography preserves AI choreography without injecting canned neck-snap or gold beats', () => {
+  const lethal = validateAndRepairChoreography(
     [{ time_ms: 200, verb: 'EMIT_PARTICLES', params: { type: 'SPARK', x: 480, y: 240, count: 40 } }],
-    { survived: false, outcomeMode: OUTCOME_MODES.LETHAL }
+    { survived: false }
   );
-  assert.ok(repairedLethal.some((s) => s.verb === 'DESTROY_JOINT' && s.params.joint === 'neck'));
-  assert.ok(repairedLethal.some((s) => s.verb === 'CAMERA_FX'));
+  assert.equal(lethal.length, 1);
+  assert.equal(lethal.some((s) => s.verb === 'DESTROY_JOINT'), false);
 
-  const repairedCinematic = validateAndRepairChoreography(
+  const cinematic = validateAndRepairChoreography(
     [{ time_ms: 300, verb: 'CAMERA_FX', params: { effect: 'ZOOM_ON_PLAYER', duration_ms: 600 } }],
-    { survived: true, outcomeMode: OUTCOME_MODES.CINEMATIC }
+    { survived: true }
   );
-  assert.ok(repairedCinematic.some((s) => s.verb === 'EMIT_PARTICLES' && s.params.type === 'GOLD'));
+  assert.equal(cinematic.length, 1);
+  assert.equal(cinematic.some((s) => s.verb === 'EMIT_PARTICLES'), false);
+});
+
+test('AI freely decides survival, outcome_mode, and is_true_ending even on final Wish 3', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              survived: true,
+              outcome_mode: 'CINEMATIC',
+              is_true_ending: true,
+              loophole_score: 96,
+              opening_line: 'Bold phrasing, mortal.',
+              aftermath_line: 'The brass lamp yields to your wit!',
+              loophole_explanation: 'Outwitted the pact with a paradox.',
+              choreography_timeline: [
+                { time_ms: 100, verb: 'EMIT_PARTICLES', params: { type: 'ICE', x: 480, y: 180, count: 60, spread: 40 } }
+              ]
+            })
+          }
+        }]
+      })
+    });
+
+    const res = await interpretWishWithDirector(
+      'I wish for a paradox of pure honesty',
+      'groq',
+      { apiKey: 'gsk_test_free_ai' },
+      { name: 'Al-Qadim', role: 'Djinn', maxWishes: 3 },
+      3
+    );
+    assert.equal(res.survived, true);
+    assert.equal(res.outcome_mode, 'CINEMATIC');
+    assert.equal(res.is_true_ending, true);
+    assert.equal(res.loophole_score, 96);
+    assert.equal(res.aftermath_line, 'The brass lamp yields to your wit!');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
 
 test('parametricSpriteEngine infers archetypes and sanitizes draw_ops safely', () => {

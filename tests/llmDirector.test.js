@@ -10,6 +10,9 @@ import {
   buildStage2CompilerPrompt,
   sanitizeStage1Output,
   sanitizeDirectorSchema,
+  sanitizeCloudModelId,
+  fetchProviderModels,
+  formatWishHistoryBlock,
   interpretWishWithDirector
 } from '../src/services/llmDirector.js';
 
@@ -24,10 +27,11 @@ function makeTestCustomProp(name = 'TEST_PROP', animStyle = 'PULSE_GLOW') {
   };
 }
 
-test('SYSTEM_PROMPT_TEMPLATE removes harmless fulfillment, bans single-drop timelines, and teaches compositional verbs & sprite deformations', () => {
+test('SYSTEM_PROMPT_TEMPLATE is open-ended without hardcoded tropes while teaching all 12 verbs & sprite deformations', () => {
   assert.equal(/HARMLESS USELESS TROLL/i.test(SYSTEM_PROMPT_TEMPLATE), false);
+  assert.equal(/become Pele|million bucks|1kg of gold|titanium boxes/i.test(SYSTEM_PROMPT_TEMPLATE), false);
+  assert.equal(/0\.25x|x:\s*80|gravity_y":\s*-0\.45/i.test(SYSTEM_PROMPT_TEMPLATE), false);
   assert.match(SYSTEM_PROMPT_TEMPLATE, /choreography_timeline/);
-  assert.match(SYSTEM_PROMPT_TEMPLATE, /0\.25x/);
   assert.match(SYSTEM_PROMPT_TEMPLATE, /DESTROY_JOINT/);
   assert.match(SYSTEM_PROMPT_TEMPLATE, /PROP_BEHAVIOR/);
   assert.match(SYSTEM_PROMPT_TEMPLATE, /TWEEN_PROP/);
@@ -39,8 +43,8 @@ test('SYSTEM_PROMPT_TEMPLATE removes harmless fulfillment, bans single-drop time
   assert.match(SYSTEM_PROMPT_TEMPLATE, /WOBBLE_SLIME/);
   assert.match(SYSTEM_PROMPT_TEMPLATE, /SPIN_SAW/);
   assert.match(SYSTEM_PROMPT_TEMPLATE, /PULSE_GLOW/);
-  assert.match(SYSTEM_PROMPT_TEMPLATE, /FORBIDDEN: Do NOT simply spawn an object at \(480, 90\)/);
-  assert.match(SYSTEM_PROMPT_TEMPLATE, /at least 6 to 10 timed beats/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /is_true_ending/);
+  assert.match(SYSTEM_PROMPT_TEMPLATE, /outcome_mode/);
 });
 
 test('sanitizeDirectorSchema preserves compositional verbs and sets nonLethal guard on survived:true', () => {
@@ -276,12 +280,12 @@ test('interpretWishWithDirector configures cloud token limits (2048), chains oll
     assert.equal(first.stage1_model, 'HammerAI/gemma-4-e4b-heretic:latest');
     assert.equal(first.stage1_think, false);
     assert.equal(capturedCalls[0].body.options.num_predict, 450);
-    assert.equal(capturedCalls[0].body.options.temperature, 0.85);
+    assert.equal(capturedCalls[0].body.options.temperature, 0.9);
     assert.equal(capturedCalls[1].body.model, 'HammerAI/gemma-4-e4b-heretic:latest');
     assert.equal(capturedCalls[1].body.think, false);
     assert.equal(first.stage2_think, false);
     assert.equal(capturedCalls[1].body.options.num_predict, 1400);
-    assert.equal(capturedCalls[1].body.options.temperature, 0.7);
+    assert.equal(capturedCalls[1].body.options.temperature, 0.75);
     assert.notEqual(capturedCalls[0].body.options.seed, capturedCalls[2].body.options.seed);
     assert.equal(first.generation_source, 'local_llm');
     assert.equal(first.pipeline, 'dual_stage');
@@ -412,29 +416,30 @@ test('sanitizeDirectorSchema extracts JSON past stray braces, normalizes verbs/a
   );
 });
 
-test('Stage 1 & Stage 2 prompt builders enforce 2-stage literal twist & compiler rules', () => {
+test('Stage 1 & Stage 2 prompt builders enforce open-ended 2-stage literal twist & compiler rules', () => {
   assert.equal(STAGE1_WISH_TWISTER_PROMPT, STAGE1_TWISTER_PROMPT_TEMPLATE);
   assert.equal(STAGE2_ANIMATION_COMPILER_PROMPT, STAGE2_COMPILER_PROMPT_TEMPLATE);
   assert.match(STAGE1_WISH_TWISTER_PROMPT, /prop_visual_spec/);
   assert.match(STAGE1_WISH_TWISTER_PROMPT, /animation_script/);
-  assert.match(STAGE1_WISH_TWISTER_PROMPT, /\(480, 90\)/);
+  assert.match(STAGE1_WISH_TWISTER_PROMPT, /is_true_ending/);
+  assert.equal(/\(480, 90\)/.test(STAGE1_WISH_TWISTER_PROMPT), false);
   const s1Sys = populateStage1Prompt({ name: 'Djinn X', role: 'Chaos', personaPrompt: 'Twisted!', maxWishes: 4 }, 2, 4);
   assert.match(s1Sys, /Djinn X/);
   assert.match(s1Sys, /2 of 4/);
 
   assert.match(STAGE2_ANIMATION_COMPILER_PROMPT, /matrix_frame2/);
-  assert.match(STAGE2_ANIMATION_COMPILER_PROMPT, /6 to 10 timed events/);
+  assert.match(STAGE2_ANIMATION_COMPILER_PROMPT, /4 to 10 timed events/);
   const s2Prompt = buildStage2CompilerPrompt('I want a falcon', {
     survived: true,
     prop_visual_spec: 'Golden clockwork falcon',
     anim_style: 'FLAP_WINGS',
     animation_script: 'Act 1: Swoops from x=880. Act 2: Orbits head.'
   }, 42);
-  assert.match(s2Prompt, /NON-LETHAL TORMENT/);
+  assert.match(s2Prompt, /NON-LETHAL/);
   assert.match(s2Prompt, /Golden clockwork falcon/);
   assert.match(s2Prompt, /FLAP_WINGS/);
   assert.match(s2Prompt, /Swoops from x=880/);
-  assert.match(s2Prompt, /TWIST SEED: 42/);
+  assert.match(s2Prompt, /CREATIVITY SEED: 42/);
 });
 
 test('Dual-stage ollama_weak runs Stage 1 (think=false) -> Stage 2 (think=false) cleanly without cache', async () => {
@@ -506,12 +511,12 @@ test('Dual-stage ollama_weak runs Stage 1 (think=false) -> Stage 2 (think=false)
     assert.equal(calls[0].body.model, 'HammerAI/gemma-4-e4b-heretic:latest');
     assert.equal(calls[0].body.think, false);
     assert.equal(calls[0].body.options.num_predict, 450);
-    assert.equal(calls[0].body.options.temperature, 0.85);
+    assert.equal(calls[0].body.options.temperature, 0.9);
     // Stage 2 assertions (thinking OFF)
     assert.equal(calls[1].body.model, 'HammerAI/gemma-4-e4b-heretic:latest');
     assert.equal(calls[1].body.think, false);
     assert.equal(calls[1].body.options.num_predict, 1400);
-    assert.equal(calls[1].body.options.temperature, 0.7);
+    assert.equal(calls[1].body.options.temperature, 0.75);
     assert.match(calls[1].body.prompt, /Cyan-and-gold clockwork peacock/);
     assert.match(calls[1].body.prompt, /Orbits & shrinks player/);
     assert.notEqual(calls[0].body.options.seed, calls[2].body.options.seed);
@@ -1408,6 +1413,126 @@ test('Regression: Gemini retries next candidate model on HTTP 503 high demand wi
     assert.equal(requestedModels[0], 'gemini-3.8-flash');
     assert.equal(requestedModels[1], 'gemini-3.5-flash');
     assert.ok(progressLabels.some((l) => /Retrying on gemini-3\.5-flash/i.test(l)));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('sanitizeCloudModelId and fetchProviderModels support custom Groq/Gemini model overrides', async () => {
+  assert.equal(sanitizeCloudModelId('openai/gpt-oss-120b', 'fallback'), 'openai/gpt-oss-120b');
+  assert.equal(sanitizeCloudModelId('../evil', 'fallback'), 'fallback');
+  assert.equal(sanitizeCloudModelId('bad model id!', 'fallback'), 'fallback');
+
+  const originalFetch = globalThis.fetch;
+  try {
+    let usedGroqModel = null;
+    globalThis.fetch = async (url, opts) => {
+      if (String(url).includes('/openai/v1/models')) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [{ id: 'llama-3.3-70b-versatile' }, { id: 'whisper-large-v3' }, { id: 'openai/gpt-oss-120b' }]
+          })
+        };
+      }
+      if (String(url).includes('/chat/completions')) {
+        usedGroqModel = JSON.parse(opts.body).model;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  survived: true,
+                  loophole_score: 70,
+                  genie_taunt: 'Custom model!',
+                  loophole_explanation: 'Override honored.',
+                  choreography_timeline: [
+                    { time_ms: 0, verb: 'EMIT_PARTICLES', params: { type: 'SPARK', x: 480, y: 200, count: 40, spread: 40 } }
+                  ]
+                })
+              }
+            }]
+          })
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const list = await fetchProviderModels('groq', 'gsk_test');
+    assert.equal(list.success, true);
+    assert.deepEqual(list.models, ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b']);
+
+    await interpretWishWithDirector('I want confetti', 'groq', {
+      apiKey: 'gsk_test',
+      groqModel: 'openai/gpt-oss-120b'
+    });
+    assert.equal(usedGroqModel, 'openai/gpt-oss-120b');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('formatWishHistoryBlock and director inject run memory on Wish 2+ only', async () => {
+  assert.equal(formatWishHistoryBlock([]), '');
+  const block = formatWishHistoryBlock([
+    {
+      wishNumber: 1,
+      wishText: 'I want\nfast shoes',
+      survived: true,
+      outcomeMode: 'LITERAL',
+      loopholeExplanation: 'Shoes bolted to ceiling.',
+      propName: 'JET_BOOT',
+      verbsUsed: ['SPAWN_OBJECT', 'APPLY_FORCE', 'SPAWN_OBJECT']
+    }
+  ]);
+  assert.match(block, /PREVIOUS WISHES IN THIS RUN/);
+  assert.match(block, /Wish 1: "I want fast shoes" -> SURVIVED \(LITERAL\)/);
+  assert.match(block, /prop: JET_BOOT/);
+  assert.match(block, /verbs: SPAWN_OBJECT,APPLY_FORCE/);
+
+  const originalFetch = globalThis.fetch;
+  const seenPrompts = [];
+  try {
+    globalThis.fetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      seenPrompts.push(body.messages[0].content);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                survived: true,
+                outcome_mode: 'LITERAL',
+                loophole_score: 70,
+                opening_line: 'Again with the footwear?',
+                aftermath_line: 'Enjoy your float.',
+                loophole_explanation: 'Callback twist.',
+                choreography_timeline: [
+                  { time_ms: 100, verb: 'EMIT_PARTICLES', params: { type: 'ICE', x: 480, y: 200, count: 40, spread: 40 } }
+                ]
+              })
+            }
+          }]
+        })
+      };
+    };
+
+    await interpretWishWithDirector('I want a hat', 'groq', {
+      apiKey: 'gsk_test',
+      wishHistory: []
+    }, null, 1);
+    await interpretWishWithDirector('I want a hat', 'groq', {
+      apiKey: 'gsk_test',
+      wishHistory: [{ wishNumber: 1, wishText: 'fast shoes', survived: true, outcomeMode: 'LITERAL' }]
+    }, null, 2);
+
+    assert.equal(/PREVIOUS WISHES IN THIS RUN/.test(seenPrompts[0]), false);
+    assert.match(seenPrompts[1], /PREVIOUS WISHES IN THIS RUN/);
+    assert.match(seenPrompts[1], /fast shoes/);
   } finally {
     globalThis.fetch = originalFetch;
   }

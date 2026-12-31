@@ -6,15 +6,12 @@ import * as themesModule from '../src/data/themes.js';
 import { buildSecondAnimationFrame, getOffscreenPixelSprite } from '../src/engine/proceduralProps.js';
 
 const {
+  CLASSIC_THEME,
+  THEME_SETS,
   RELIC_METADATA,
   isValidRelicId,
   drawProceduralRelic,
-  THEME_SETS,
-  normalizeThemeDefinition,
-  resolveDefaultGenieCustomization,
-  saveCustomTheme,
-  getAvailableThemes,
-  deleteCustomTheme
+  resolveDefaultGenieCustomization
 } = themesModule;
 
 function assertValid16x16Grid(grid, palette, label) {
@@ -43,51 +40,46 @@ test('Goal 1B enforcement: pre-built sprite/topic synthesizers and wish caches a
   assert.equal(getOffscreenPixelSprite('ANVIL', 3), null);
 });
 
-test('All THEME_SETS and entityVariants reference valid RELIC_METADATA IDs and valid wish limits', () => {
-  assert.equal(Object.keys(RELIC_METADATA).length, 13);
-  for (const [themeId, theme] of Object.entries(THEME_SETS)) {
-    assert.ok(theme.maxWishes >= 1 && theme.maxWishes <= 5, `${themeId}: invalid maxWishes`);
-    const defaultRelic = theme.genieDefaults?.relic;
-    assert.ok(isValidRelicId(defaultRelic), `${themeId}: invalid default relic ${defaultRelic}`);
-
-    if (Array.isArray(theme.entityVariants)) {
-      for (const variant of theme.entityVariants) {
-        assert.ok(variant.maxWishes >= 1 && variant.maxWishes <= 5, `${themeId}.${variant.id}: invalid maxWishes`);
-        assert.ok(isValidRelicId(variant.relic), `${themeId}.${variant.id}: invalid relic ${variant.relic}`);
-      }
-    }
-  }
+test('Classic Djinn theme is the sole active realm with MAGIC_LAMP relic and no custom theme CRUD', () => {
+  assert.deepEqual(Object.keys(THEME_SETS), ['djinn_classic']);
+  assert.equal(CLASSIC_THEME.id, 'djinn_classic');
+  assert.equal(CLASSIC_THEME.maxWishes, 3);
+  assert.equal(isValidRelicId('MAGIC_LAMP'), true);
+  assert.equal(isValidRelicId('DRAGON_BALL'), false);
+  assert.equal(Object.keys(RELIC_METADATA).length, 1);
+  assert.equal(Object.prototype.hasOwnProperty.call(themesModule, 'saveCustomTheme'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(themesModule, 'getAvailableThemes'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(themesModule, 'deleteCustomTheme'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(themesModule, 'normalizeThemeDefinition'), false);
 });
 
-test('drawProceduralRelic renders all 13 relic IDs and falls back cleanly on unknown keys via Canvas 2D geometry', () => {
-  for (const relicId of [...Object.keys(RELIC_METADATA), 'UNKNOWN_KEY']) {
-    let drawOps = 0;
-    const mockCtx = {
-      fillStyle: '',
-      strokeStyle: '',
-      lineWidth: 1,
-      save() {},
-      restore() {},
-      translate() {},
-      scale() {},
-      beginPath() {},
-      closePath() {},
-      moveTo() {},
-      lineTo() {},
-      arc() {},
-      quadraticCurveTo() {},
-      fill() { drawOps++; },
-      stroke() { drawOps++; },
-      fillRect() { drawOps++; },
-      strokeRect() { drawOps++; }
-    };
+test('drawProceduralRelic renders the classic brass MAGIC_LAMP via Canvas 2D geometry', () => {
+  let drawOps = 0;
+  const mockCtx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    save() {},
+    restore() {},
+    translate() {},
+    scale() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    quadraticCurveTo() {},
+    fill() { drawOps++; },
+    stroke() { drawOps++; },
+    fillRect() { drawOps++; },
+    strokeRect() { drawOps++; }
+  };
 
-    drawProceduralRelic(mockCtx, relicId, 100, 450, 48, {
-      secondaryColor: '#f59e0b',
-      eyeColor: '#ef4444'
-    });
-    assert.ok(drawOps >= 2, `Expected Canvas 2D draw operations for relic ${relicId}, got ${drawOps}`);
-  }
+  drawProceduralRelic(mockCtx, 'MAGIC_LAMP', 100, 450, 48, {
+    secondaryColor: '#f59e0b',
+    eyeColor: '#ef4444'
+  });
+  assert.ok(drawOps >= 4, `Expected Canvas 2D draw operations for MAGIC_LAMP, got ${drawOps}`);
 });
 
 test('buildSecondAnimationFrame preserves exact 16x16 grids and transparent palette symbols', () => {
@@ -100,45 +92,10 @@ test('buildSecondAnimationFrame preserves exact 16x16 grids and transparent pale
   assert.equal(buildSecondAnimationFrame(['too-short']), null);
 });
 
-test('resolveDefaultGenieCustomization and normalizeThemeDefinition sanitize custom themes and protect built-ins', () => {
-  const shenronGenie = resolveDefaultGenieCustomization(THEME_SETS.shenron_dragon);
-  assert.equal(shenronGenie.variant, 'shenron');
-  assert.equal(shenronGenie.maxWishes, 2);
-  assert.ok(shenronGenie.name && shenronGenie.role && shenronGenie.introDialogue && shenronGenie.victoryDialogue);
-
-  // Rejects prototype keys and built-in overwrites
-  assert.equal(normalizeThemeDefinition({ id: '__proto__', name: 'Evil' }), null);
-  assert.equal(saveCustomTheme({ id: 'djinn_classic', name: 'Hijacked' }), false);
-
-  // Sanitizes invalid hex colors, unknown relics, and out-of-range maxWishes
-  const sanitized = normalizeThemeDefinition({
-    id: 'test_sanitized_realm',
-    name: 'Sanitized Realm',
-    maxWishes: 99,
-    chamberColors: { bgTop: 'javascript:alert(1)', accentHex: '#123abc' },
-    genieDefaults: { primaryColor: 'not-a-color', relic: 'NON_EXISTENT_RELIC' }
-  });
-  assert.equal(sanitized.maxWishes, 5);
-  assert.match(sanitized.chamberColors.bgTop, /^#[0-9a-f]{6}$/i);
-  assert.equal(sanitized.chamberColors.accentHex, '#123abc');
-  assert.match(sanitized.genieDefaults.primaryColor, /^#[0-9a-f]{6}$/i);
-  assert.equal(sanitized.genieDefaults.relic, 'MAGIC_LAMP');
-
-  // Safe localStorage custom theme roundtrip under in-memory Node mock
-  const origLS = globalThis.localStorage;
-  try {
-    const store = new Map();
-    globalThis.localStorage = {
-      getItem: (k) => (store.has(k) ? store.get(k) : null),
-      setItem: (k, v) => store.set(k, String(v)),
-      removeItem: (k) => store.delete(k)
-    };
-    assert.equal(saveCustomTheme(sanitized), true);
-    const available = getAvailableThemes();
-    assert.ok(available.test_sanitized_realm);
-    assert.equal(deleteCustomTheme('test_sanitized_realm'), true);
-    assert.equal(getAvailableThemes().test_sanitized_realm, undefined);
-  } finally {
-    globalThis.localStorage = origLS;
-  }
+test('resolveDefaultGenieCustomization returns classic Djinn defaults cleanly', () => {
+  const genie = resolveDefaultGenieCustomization(CLASSIC_THEME);
+  assert.equal(genie.archetype, 'DJINN_CLASSIC');
+  assert.equal(genie.relic, 'MAGIC_LAMP');
+  assert.equal(genie.maxWishes, 3);
+  assert.ok(genie.name && genie.role && genie.introDialogue && genie.victoryDialogue);
 });

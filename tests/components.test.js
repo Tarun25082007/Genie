@@ -150,24 +150,16 @@ test('DialogueBox renders speaker banner, airtightness score, and ruling toggle 
   assert.match(html, /#ef4444/);
 });
 
-test('App SSR renders cleanly with all HUD landmarks and dedicated theme synth ids', async () => {
+test('App SSR renders cleanly with HUD landmarks, onboarding banner, and aria-live region', async () => {
   const vite = await getVite();
   const { default: App } = await vite.ssrLoadModule('/src/App.jsx');
-  const { AudioSynth } = await vite.ssrLoadModule('/src/engine/audioSynth.js');
 
   const appHtml = renderToStaticMarkup(React.createElement(App));
   assert.match(appHtml, /GENIE/);
   assert.match(appHtml, /aria-label="Enter your wish"/);
+  assert.match(appHtml, /aria-live="polite"/);
+  assert.match(appHtml, /Configure AI/);
   assert.doesNotMatch(appHtml, /aria-label="Open theme sets and character customizer"/);
-
-  const synth = new AudioSynth();
-  synth.startAmbientMusic('cyberpunk_2099');
-  assert.equal(synth.currentThemeId, 'cyberpunk_2099');
-  synth.stopAmbientMusic();
-
-  synth.startAmbientMusic('corporate_demon');
-  assert.equal(synth.currentThemeId, 'corporate_demon');
-  synth.stopAmbientMusic();
 });
 
 test('GameCanvas renders dual Matter and CA canvas layers via SSR without syntax or import issues', async () => {
@@ -254,22 +246,45 @@ test('SettingsModal renders isolated Groq and Gemini keys when switching provide
 
 test('App resets run to Wish 1 when dismissing or closing the 3rd wish certificate', async () => {
   const appSrc = await fs.readFile(path.resolve('src/App.jsx'), 'utf8');
+  const certSrc = await fs.readFile(path.resolve('src/components/CertificateModal.jsx'), 'utf8');
 
   assert.match(
     appSrc,
     /const handleDismissCertificate = \(\) => \{\s*if \(wishNumber >= maxWishes\) \{\s*handleCertificateContinue\(\);\s*return;\s*\}/
   );
-  assert.match(
-    appSrc,
-    /onClick=\{handleDismissCertificate\}\s*aria-label="Dismiss outcome pill"/
-  );
-  assert.match(
-    appSrc,
-    /onClick=\{handleDismissCertificate\}\s*aria-label="Close certificate"/
-  );
+  assert.match(appSrc, /onDismiss=\{handleDismissCertificate\}/);
+  assert.match(certSrc, /onClick=\{onDismiss\}\s*aria-label="Dismiss outcome pill"/);
+  assert.match(certSrc, /onClick=\{onDismiss\}\s*aria-label="Close certificate"/);
   assert.match(appSrc, /if \(activeCertificate && !activeCertificate\.survived\)/);
   assert.doesNotMatch(appSrc, /Fast mode \(top-right\)/i);
-  assert.match(appSrc, /theme\.name\.replace\(\/\^Set\\s\+\\d\+:\\s\*\/i,\s*''\)/);
+  assert.match(certSrc, /useFocusTrap/);
+});
+
+test('SettingsModal exposes editable cloud model ID overrides and Load Models button', async () => {
+  const vite = await getVite();
+  const { default: SettingsModal } = await vite.ssrLoadModule('/src/components/SettingsModal.jsx');
+  const html = renderToStaticMarkup(
+    React.createElement(SettingsModal, {
+      settings: {
+        provider: 'groq',
+        credentials: {
+          apiKey: 'gsk_test',
+          groqApiKey: 'gsk_test',
+          groqModel: 'llama-3.1-8b-instant',
+          stage2Provider: 'groq'
+        },
+        masterVolume: 0.7,
+        sfxVolume: 0.8,
+        ambientVolume: 0.3,
+        isMuted: false
+      },
+      onUpdateSettings: () => {},
+      onClose: () => {}
+    })
+  );
+  assert.match(html, /id="groq-model-id"/);
+  assert.match(html, /value="llama-3\.1-8b-instant"/);
+  assert.match(html, /Load Models/);
 });
 
 test('Regression: SettingsModal badge hides OLLAMA_WEAK and preserves empty Ollama inputs', async () => {
@@ -337,6 +352,25 @@ test('Regression: DialogueBox renders unclipped shortSpeaker badge and Settings 
   );
   assert.match(html, /Al-Qadim<\/span>/);
   assert.match(html, /shrink-0 whitespace-nowrap/);
+  assert.doesNotMatch(html, /View wish history log/);
+
+  const withLogHtml = renderToStaticMarkup(
+    React.createElement(DialogueBox, {
+      dialogue: {
+        speaker: 'Al-Qadim',
+        text: 'Wish 2 awaits.',
+        loopholeScore: 100,
+        loopholeExplanation: 'Be careful.',
+        survived: true
+      },
+      theme: THEME_SETS.djinn_classic,
+      wishHistory: [
+        { wishNumber: 1, wishText: 'a yacht', survived: true, loopholeScore: 68, loopholeExplanation: 'Docked in the ceiling.' }
+      ]
+    })
+  );
+  assert.match(withLogHtml, /View wish history log/);
+  assert.match(withLogHtml, /\(1\)/);
 
   const appSrc = await fs.readFile(path.resolve('src/App.jsx'), 'utf8');
   assert.match(appSrc, /aria-label="LLM Router & Audio Settings"/);

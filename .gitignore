@@ -33,3 +33,4 @@ dist-ssr
 *.sw?
 Thumbs.db
 HANDOFF.md
+*.pdf

@@ -328,33 +328,6 @@ export class ChoreographyRunner {
     }
   }
 
-  exportReplayJSON() {
-    if (!this.currentScenario) return null;
-    const seed = this.seed ?? this.currentScenario.seed ?? 1337;
-    return JSON.stringify({
-      version: 1,
-      seed,
-      scenario: {
-        ...this.currentScenario,
-        seed
-      }
-    }, null, 2);
-  }
-
-  importReplayJSON(rawJson) {
-    const parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
-    if (!parsed || !parsed.scenario || typeof parsed.scenario !== 'object') {
-      throw new Error('Invalid GENIE replay payload');
-    }
-    const seed = parsed.seed ?? parsed.scenario.seed ?? 1337;
-    const scenarioWithSeed = {
-      ...parsed.scenario,
-      seed
-    };
-    this.startScenario(scenarioWithSeed);
-    return scenarioWithSeed;
-  }
-
   reset() {
     this.timeline = [];
     this.elapsedMs = 0;

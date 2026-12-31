@@ -5,7 +5,13 @@ import { CellularGrid, CELL_TYPES } from '../engine/cellularAutomata';
 import { MatterRagdoll } from '../engine/ragdoll';
 import { createPropFromVerb, renderPropBody } from '../engine/proceduralProps';
 import { choreographyRunner } from '../engine/choreographyRunner';
-import { drawProceduralRelic } from '../data/themes';
+import {
+  renderChamberBackdrop,
+  renderChamberTorches,
+  renderContactShadows,
+  renderGenieEntity,
+  resetChamberBackdropCache
+} from '../engine/chamberRenderer';
 import { audioSynth } from '../engine/audioSynth';
 import { vfxSystem } from '../engine/vfxSystem';
 import { random } from '../utils/prng';
@@ -529,6 +535,11 @@ export default function GameCanvas({
     let blackHoleTick = 0;
     const FIXED_STEP_MS = 1000 / 60;
 
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
     const loop = (currentTime) => {
       const dt = Math.min(0.04, (currentTime - lastTime) / 1000);
       lastTime = currentTime;
@@ -929,117 +940,27 @@ export default function GameCanvas({
       mCtx.save();
       mCtx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-      // Camera FX: Screen Shake (seeded PRNG for deterministic replay)
-      if (fx.shake > 0) {
+      // Camera FX: Screen Shake (seeded PRNG, disabled when prefers-reduced-motion is enabled)
+      if (fx.shake > 0 && !reducedMotion) {
         const sx = (random() - 0.5) * fx.shake;
         const sy = (random() - 0.5) * fx.shake;
         mCtx.translate(sx, sy);
       }
 
       // Camera FX: Zoom on Player
-      if (fx.zoomOnPlayer) {
+      if (fx.zoomOnPlayer && !reducedMotion) {
         mCtx.translate(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
         mCtx.scale(1.15, 1.15);
         mCtx.translate(-CANVAS_WIDTH / 2, -CANVAS_HEIGHT / 2);
       }
 
-      // Chamber Background
+      // Cached static chamber backdrop (walls, ceiling, archways, lamp halo) + dynamic floor slab
       const chamber = activeTheme.chamberColors;
-      const bgGrad = mCtx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
-      bgGrad.addColorStop(0, chamber.bgTop);
-      bgGrad.addColorStop(1, chamber.bgBottom);
-      mCtx.fillStyle = bgGrad;
-      mCtx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-
-      // Subtle Architectural Stone Archways & Chamber Pillars (depth layer)
-      mCtx.save();
-      mCtx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-      [140, 480, 820].forEach((ax) => {
-        mCtx.beginPath();
-        mCtx.moveTo(ax - 72, 504);
-        mCtx.lineTo(ax - 72, 180);
-        mCtx.arc(ax, 180, 72, Math.PI, 0, false);
-        mCtx.lineTo(ax + 72, 504);
-        mCtx.closePath();
-        mCtx.fill();
-        mCtx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
-        mCtx.lineWidth = 2;
-        mCtx.stroke();
-      });
-      // Soft radial mysticism halo behind the lamp/genie side
-      const lampHalo = mCtx.createRadialGradient(220, 470, 6, 220, 470, 140);
-      lampHalo.addColorStop(0, (chamber.accentHex || '#ffd166') + '26');
-      lampHalo.addColorStop(1, 'rgba(0,0,0,0)');
-      mCtx.fillStyle = lampHalo;
-      mCtx.beginPath();
-      mCtx.arc(220, 470, 140, 0, Math.PI * 2);
-      mCtx.fill();
-      mCtx.restore();
-
-      // Chamber Stone Wall Brickwork Helper
-      const brickPrimary = chamber.brickPrimary || '#1f1633';
-      const brickSecondary = chamber.brickSecondary || '#2c2046';
-      const drawBrickRect = (bx, by, bw, bh, brickW = 24, brickH = 12) => {
-        mCtx.fillStyle = brickPrimary;
-        mCtx.fillRect(bx, by, bw, bh);
-        const rows = Math.ceil(bh / brickH);
-        for (let r = 0; r < rows; r++) {
-          const py = by + r * brickH;
-          const offset = (r % 2) * (brickW / 2);
-          for (let px = bx - offset; px < bx + bw; px += brickW) {
-            const x0 = Math.max(bx, px);
-            const x1 = Math.min(bx + bw, px + brickW - 1);
-            const y1 = Math.min(by + bh, py + brickH - 1);
-            if (x1 <= x0 || y1 <= py) continue;
-            // Deterministic subtle tone variation per brick cell
-            const hash = ((r * 31 + Math.floor(px / brickW) * 17) & 7);
-            mCtx.fillStyle = hash < 3 ? brickSecondary : hash === 7 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)';
-            mCtx.fillRect(x0 + 1, py + 1, Math.max(0, x1 - x0 - 1), Math.max(0, y1 - py - 1));
-          }
-          // Horizontal mortar line
-          mCtx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-          mCtx.fillRect(bx, py, bw, 1);
-        }
-      };
-
-      drawBrickRect(0, 0, 36, CANVAS_HEIGHT, 18, 12); // Left Wall
-      drawBrickRect(CANVAS_WIDTH - 36, 0, 36, CANVAS_HEIGHT, 18, 12); // Right Wall
-      drawBrickRect(0, 0, CANVAS_WIDTH, 36, 28, 12); // Ceiling Wall
-
-      // Floor rendering (respects DELETE_FLOOR modifier)
-      if (!mods.deleteFloor) {
-        drawBrickRect(0, 504, CANVAS_WIDTH, 36, 32, 12); // Floor Stone Slab
-        // Crisp inner bevel trim along playable arena floor top surface (y=504)
-        mCtx.fillStyle = chamber.accentHex ? chamber.accentHex + '44' : 'rgba(255, 209, 102, 0.25)';
-        mCtx.fillRect(36, 504, CANVAS_WIDTH - 72, 2);
-      } else {
-        // Pit of fire & acid
-        mCtx.fillStyle = '#2b0938';
-        mCtx.fillRect(0, 504, CANVAS_WIDTH, 36);
-      }
-
-      // Inner Arena Trim Borders
-      mCtx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-      mCtx.lineWidth = 1;
-      mCtx.strokeRect(36.5, 36.5, CANVAS_WIDTH - 73, 467);
+      renderChamberBackdrop(mCtx, chamber, mods.deleteFloor);
 
       // Grounded Contact Shadows under Lamp & Ragdoll
       if (!mods.deleteFloor) {
-        mCtx.save();
-        mCtx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-        mCtx.beginPath();
-        mCtx.ellipse(genie.x, 504, 28, 4.5, 0, 0, Math.PI * 2);
-        mCtx.fill();
-        if (ragdoll?.parts?.torso) {
-          const rx = Math.max(52, Math.min(908, ragdoll.parts.torso.position.x));
-          const heightAboveFloor = Math.max(0, 440 - ragdoll.parts.torso.position.y);
-          const shadowScale = Math.max(0.35, 1 - heightAboveFloor / 360);
-          mCtx.globalAlpha = 0.48 * shadowScale;
-          mCtx.beginPath();
-          mCtx.ellipse(rx, 504, 22 * shadowScale, 4 * shadowScale, 0, 0, Math.PI * 2);
-          mCtx.fill();
-        }
-        mCtx.restore();
+        renderContactShadows(mCtx, genie.x, ragdoll);
       }
 
       // Ceiling Spikes Rendering
@@ -1061,37 +982,8 @@ export default function GameCanvas({
         });
       }
 
-      // Animated 16-Bit Torches on Walls (Dynamic radial lighting gradient + flickering flame tongue)
-      const flameFlicker = Math.sin(currentTime * 0.014) * 4;
-      [50, CANVAS_WIDTH - 50].forEach((tx) => {
-        // Torch Dynamic Radial Light Gradient (Terraria Wall Torch Lighting)
-        const torchLight = mCtx.createRadialGradient(tx, 220, 4, tx, 220, 115 + flameFlicker);
-        torchLight.addColorStop(0, (chamber.torchFlame || '#f97316') + '55');
-        torchLight.addColorStop(0.5, (chamber.torchFlame || '#f97316') + '15');
-        torchLight.addColorStop(1, 'rgba(0,0,0,0)');
-        mCtx.fillStyle = torchLight;
-        mCtx.beginPath();
-        mCtx.arc(tx, 220, 115 + flameFlicker, 0, Math.PI * 2);
-        mCtx.fill();
-
-        // Pixel Torch Iron Bracket
-        mCtx.fillStyle = '#475569';
-        mCtx.fillRect(tx - 3, 224, 6, 14);
-
-        // Animated Multi-Stage Flame Tongue
-        mCtx.fillStyle = chamber.torchFlame || '#f97316';
-        mCtx.beginPath();
-        mCtx.moveTo(tx - 5, 224);
-        mCtx.quadraticCurveTo(tx + flameFlicker * 0.5, 206 - Math.abs(flameFlicker), tx, 200);
-        mCtx.quadraticCurveTo(tx - flameFlicker * 0.5, 206, tx + 5, 224);
-        mCtx.fill();
-
-        // Inner Yellow/White Hot Core
-        mCtx.fillStyle = '#fef08a';
-        mCtx.beginPath();
-        mCtx.arc(tx, 218, 2.5, 0, Math.PI * 2);
-        mCtx.fill();
-      });
+      // Animated 16-Bit Torches on Walls
+      renderChamberTorches(mCtx, chamber, currentTime, reducedMotion);
 
       // Procedural Floor Cracks from Heavy Impact Collisions
       vfxSystem.renderCracks(mCtx);
@@ -1125,8 +1017,8 @@ export default function GameCanvas({
         mCtx.restore();
       }
 
-      // Render Floating Genie Entity at x = 220, y = 220
-      renderGenieEntity(mCtx, genie, activeTheme, genieCustom, currentTime);
+      // Render Floating Classic Djinn Entity at x = 220, y = 220
+      renderGenieEntity(mCtx, genie, activeTheme, genieCustom, choreographyRunner.isPlaying, currentTime, reducedMotion);
 
       // Prune stale constraints referencing removed bodies and render active constraints
       if (engine && activeConstraintsRef.current.length > 0) {
@@ -1185,16 +1077,17 @@ export default function GameCanvas({
       // Render Terraria & Stardew Valley Layer (Debris, Shockwaves, Emotes, Combat Text, Dust Motes)
       vfxSystem.render(mCtx);
 
-      // Camera FX: Red Gore Flash
+      // Camera FX: Red Gore Flash (dialed back for prefers-reduced-motion)
       if (fx.redGoreFlash > 0) {
-        mCtx.fillStyle = `rgba(239, 35, 60, ${fx.redGoreFlash})`;
+        const flashAlpha = reducedMotion ? Math.min(0.2, fx.redGoreFlash * 0.25) : fx.redGoreFlash;
+        mCtx.fillStyle = `rgba(239, 35, 60, ${flashAlpha})`;
         mCtx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
       }
 
       mCtx.restore();
 
-      // Camera FX: CRT Glitch Slices & Chromatic Shift (screen-space after transform restore)
-      if (fx.crtGlitch > 0) {
+      // Camera FX: CRT Glitch Slices & Chromatic Shift (skipped for prefers-reduced-motion)
+      if (fx.crtGlitch > 0 && !reducedMotion) {
         for (let g = 0; g < 5; g++) {
           const sliceY = Math.floor(random() * Math.max(1, CANVAS_HEIGHT - 28));
           const sliceH = 8 + Math.floor(random() * 20);
@@ -1220,318 +1113,9 @@ export default function GameCanvas({
 
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      resetChamberBackdropCache();
     };
   }, []);
-
-  const renderGenieEntity = (ctx, genie, th, genieCustom, currentTime = 0) => {
-    ctx.save();
-    const archetype = genieCustom.archetype || th.genieDefaults?.archetype || 'DJINN_CLASSIC';
-    const primary = genieCustom.primaryColor || th.genieDefaults?.primaryColor || '#06b6d4';
-    const secondary = genieCustom.secondaryColor || th.genieDefaults?.secondaryColor || '#f59e0b';
-    const eyeColor = genieCustom.eyeColor || th.genieDefaults?.eyeColor || '#fef08a';
-    const isCasting = choreographyRunner.isPlaying;
-    const relic = genieCustom.relic || th.genieDefaults?.relic || (
-      th.id === 'shenron_dragon' ? 'DRAGON_BALL' : th.id === 'corporate_demon' ? 'BLOOD_CONTRACT' : 'MAGIC_LAMP'
-    );
-
-    // Relic on ground below Genie
-    drawProceduralRelic(ctx, relic, genie.x - 24, 456, 48, genieCustom);
-
-    // Relic radiant glow rings when casting
-    if (isCasting) {
-      const relicPulse = Math.sin(currentTime * 0.008) * 8;
-      ctx.save();
-      ctx.strokeStyle = secondary;
-      ctx.lineWidth = 2;
-      ctx.globalAlpha = 0.65;
-      ctx.beginPath();
-      ctx.arc(genie.x, 480, 24 + relicPulse, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Cosmic Energy Lightning Conduit from Genie to Prop Spawn Rift
-    if (isCasting) {
-      ctx.save();
-      ctx.strokeStyle = primary;
-      ctx.lineWidth = 3;
-      ctx.shadowColor = primary;
-      ctx.shadowBlur = 14;
-      ctx.beginPath();
-      ctx.moveTo(genie.x + 24, genie.y - 24);
-      const steps = 7;
-      for (let s = 1; s <= steps; s++) {
-        const t = s / steps;
-        const jitterX = Math.sin(currentTime * 0.02 + s * 2.7) * 8;
-        const jitterY = Math.cos(currentTime * 0.023 + s * 3.1) * 8;
-        const lx = (genie.x + 24) + (480 - (genie.x + 24)) * t + jitterX;
-        const ly = (genie.y - 24) + (80 - (genie.y - 24)) * t + jitterY;
-        ctx.lineTo(lx, ly);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Smoke Tail Particles
-    genie.smokeParticles.forEach((sp) => {
-      ctx.save();
-      ctx.globalAlpha = sp.alpha;
-      ctx.fillStyle = sp.color;
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, sp.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    });
-
-    // Swirling Smoky Tail Curve
-    ctx.save();
-    ctx.strokeStyle = primary;
-    ctx.lineWidth = archetype.includes('DRAGON') ? 16 : 12;
-    ctx.lineCap = 'round';
-    ctx.globalAlpha = 0.55;
-    ctx.beginPath();
-    ctx.moveTo(genie.x, 470);
-    ctx.bezierCurveTo(genie.x - 45, 380, genie.x - 30, genie.y + 70, genie.x, genie.y + 30);
-    ctx.stroke();
-    ctx.restore();
-
-    // Genie Torso & Head
-    ctx.save();
-    ctx.translate(genie.x, genie.y);
-
-    // Aura Glow
-    const auraRadius = archetype === 'DRAGON_SUPER' ? 95 : isCasting ? 85 : 65;
-    const aura = ctx.createRadialGradient(0, 0, 8, 0, 0, auraRadius);
-    aura.addColorStop(0, primary + (isCasting ? 'bb' : '88'));
-    aura.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Special: Super Shenron Golden Celestial Wings
-    if (archetype === 'DRAGON_SUPER') {
-      ctx.fillStyle = primary + 'cc';
-      ctx.strokeStyle = secondary;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-15, 0);
-      ctx.bezierCurveTo(-60, -40, -85, -10, -50, 20);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(15, 0);
-      ctx.bezierCurveTo(60, -40, 85, -10, 50, 20);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Torso: Porunga is much broader and more muscular
-    ctx.fillStyle = primary;
-    ctx.beginPath();
-    if (archetype === 'DRAGON_PORUNGA') {
-      ctx.ellipse(0, 10, 36, 24, 0, 0, Math.PI * 2);
-    } else {
-      ctx.ellipse(0, 10, 26, 20, 0, 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    // Torso Muscle / Accent lines / Spellcasting Arms
-    if (archetype === 'DRAGON_PORUNGA') {
-      ctx.strokeStyle = secondary;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(-14, 8, 10, 0.2, Math.PI - 0.2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(14, 8, 10, 0.2, Math.PI - 0.2);
-      ctx.stroke();
-      // Shoulder spikes
-      ctx.fillStyle = '#0f172a';
-      [[-36, 4], [36, 4]].forEach(([sx, sy]) => {
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(sx * 1.25, sy - 14);
-        ctx.lineTo(sx * 0.8, sy - 8);
-        ctx.closePath();
-        ctx.fill();
-      });
-    } else {
-      // Arms: If casting, raise in Boss Spellcasting Stance; otherwise crossed arms
-      if (isCasting) {
-        ctx.strokeStyle = secondary;
-        ctx.lineWidth = 7;
-        ctx.lineCap = 'round';
-        // Left arm raised
-        ctx.beginPath();
-        ctx.moveTo(-16, 8);
-        ctx.quadraticCurveTo(-34, -10, -26, -24);
-        ctx.stroke();
-        // Right arm raised
-        ctx.beginPath();
-        ctx.moveTo(16, 8);
-        ctx.quadraticCurveTo(34, -10, 26, -24);
-        ctx.stroke();
-
-        // Glowing Spellcasting Hand Orbs
-        ctx.fillStyle = '#ffffff';
-        ctx.shadowColor = secondary;
-        ctx.shadowBlur = 14;
-        ctx.beginPath();
-        ctx.arc(-26, -24, 6, 0, Math.PI * 2);
-        ctx.arc(26, -24, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
-      } else {
-        // Crossed Arms (Calm Idle)
-        ctx.strokeStyle = secondary;
-        ctx.lineWidth = 8;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(0, 16, 20, 0.2, Math.PI - 0.2);
-        ctx.stroke();
-      }
-    }
-
-    // Rotating 3D Arcane Summoning Glyphs (Terraria Boss Aura)
-    if (isCasting) {
-      const glyphs = ['✦', '◈', '✵', '⚝', '❖', '✴'];
-      const time = currentTime * 0.0035;
-      glyphs.forEach((gl, idx) => {
-        const gAngle = time + (idx / glyphs.length) * Math.PI * 2;
-        const gx = Math.cos(gAngle) * 50;
-        const gy = -26 + Math.sin(gAngle) * 14;
-        const gScale = 0.7 + Math.sin(gAngle + Math.PI / 2) * 0.35;
-        ctx.save();
-        ctx.font = `bold ${Math.floor(14 * gScale)}px sans-serif`;
-        ctx.fillStyle = secondary;
-        ctx.shadowColor = secondary;
-        ctx.shadowBlur = 10;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(gl, gx, gy);
-        ctx.restore();
-      });
-    }
-
-    // Head
-    ctx.fillStyle = primary;
-    ctx.beginPath();
-    ctx.arc(0, -26, archetype === 'DRAGON_PORUNGA' ? 18 : 15, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Archetype Horns & Head Adornments
-    if (archetype === 'DRAGON_PORUNGA') {
-      // Massive horizontal curved black Namekian horns
-      ctx.fillStyle = '#0f172a';
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-12, -30);
-      ctx.bezierCurveTo(-38, -32, -50, -48, -42, -58);
-      ctx.bezierCurveTo(-32, -45, -20, -38, -8, -34);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(12, -30);
-      ctx.bezierCurveTo(38, -32, 50, -48, 42, -58);
-      ctx.bezierCurveTo(32, -45, 20, -38, 8, -34);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // Dorsal Head Fin
-      ctx.fillStyle = secondary;
-      ctx.beginPath();
-      ctx.moveTo(-4, -42);
-      ctx.lineTo(0, -52);
-      ctx.lineTo(4, -42);
-      ctx.closePath();
-      ctx.fill();
-    } else if (archetype === 'DRAGON_SHENRON' || archetype === 'DRAGON_SHADOW' || archetype === 'DRAGON') {
-      // Antler deer horns
-      ctx.strokeStyle = secondary;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-8, -38);
-      ctx.lineTo(-20, -56);
-      ctx.moveTo(-15, -48);
-      ctx.lineTo(-8, -54);
-      ctx.moveTo(8, -38);
-      ctx.lineTo(20, -56);
-      ctx.moveTo(15, -48);
-      ctx.lineTo(8, -54);
-      ctx.stroke();
-
-      // Dragon Whiskers
-      ctx.strokeStyle = primary;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-8, -20);
-      ctx.bezierCurveTo(-22, -14, -30, -4, -34, 12);
-      ctx.moveTo(8, -20);
-      ctx.bezierCurveTo(22, -14, 30, -4, 34, 12);
-      ctx.stroke();
-    } else if (archetype === 'DJINN_IFRIT') {
-      // Blazing Magma Horns
-      ctx.fillStyle = '#dc2626';
-      ctx.beginPath();
-      ctx.moveTo(-10, -36);
-      ctx.lineTo(-20, -55);
-      ctx.lineTo(-6, -42);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(10, -36);
-      ctx.lineTo(20, -55);
-      ctx.lineTo(6, -42);
-      ctx.closePath();
-      ctx.fill();
-    } else if (archetype === 'DEMON_BAPHOMET') {
-      // Curved Ram Horns
-      ctx.strokeStyle = secondary;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(-16, -26, 12, Math.PI * 0.8, Math.PI * 1.8);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(16, -26, 12, -Math.PI * 0.8, -Math.PI * 1.8, true);
-      ctx.stroke();
-    } else if (archetype.includes('DEMON')) {
-      // Classic Devil Horns
-      ctx.fillStyle = secondary;
-      ctx.beginPath();
-      ctx.moveTo(-10, -36);
-      ctx.lineTo(-18, -50);
-      ctx.lineTo(-4, -40);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(10, -36);
-      ctx.lineTo(18, -50);
-      ctx.lineTo(4, -40);
-      ctx.closePath();
-      ctx.fill();
-    } else if (archetype === 'DJINN_CLASSIC' || archetype === 'DJINN') {
-      // Turban Crest Jewel
-      ctx.fillStyle = secondary;
-      ctx.beginPath();
-      ctx.arc(0, -40, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Glowing Eyes
-    ctx.fillStyle = eyeColor;
-    ctx.beginPath();
-    ctx.arc(-5, -26, archetype === 'DRAGON_PORUNGA' ? 4 : 3, 0, Math.PI * 2);
-    ctx.arc(5, -26, archetype === 'DRAGON_PORUNGA' ? 4 : 3, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.restore();
-    ctx.restore();
-  };
 
   return (
     <div

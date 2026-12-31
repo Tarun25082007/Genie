@@ -220,23 +220,19 @@ test('Severed stump uses single CA emitter and preserves upward arterial velocit
   assert.equal(ca.activeEmitters[0].vy < 0, true);
 });
 
-test('ChoreographyRunner + PRNG produce bit-identical seeded CA replay across export/import', () => {
-  const runSeededCA = (replayJson = null) => {
+test('ChoreographyRunner + PRNG produce bit-identical seeded CA simulation runs', () => {
+  const runSeededCA = (seed) => {
     choreographyRunner.reset();
-    if (replayJson) {
-      choreographyRunner.importReplayJSON(replayJson);
-    } else {
-      choreographyRunner.startScenario({
-        wishText: 'Deterministic test',
-        seed: 987654,
-        survived: false,
-        loophole_score: 20,
-        genie_taunt: 'Test taunt',
-        choreography_timeline: [
-          { time_ms: 50, verb: 'CAMERA_FX', params: { effect: 'SCREEN_SHAKE', intensity: 12 } }
-        ]
-      });
-    }
+    choreographyRunner.startScenario({
+      wishText: 'Deterministic test',
+      seed,
+      survived: false,
+      loophole_score: 20,
+      genie_taunt: 'Test taunt',
+      choreography_timeline: [
+        { time_ms: 50, verb: 'CAMERA_FX', params: { effect: 'SCREEN_SHAKE', intensity: 12 } }
+      ]
+    });
 
     const ca = new CellularAutomataEngine(320, 180);
     ca.spawnCircle(480, 120, 20, CELL_TYPES.FIRE, 40, 0, 0);
@@ -244,14 +240,13 @@ test('ChoreographyRunner + PRNG produce bit-identical seeded CA replay across ex
     for (let i = 0; i < 15; i++) {
       ca.step([]);
     }
-    return { exported: choreographyRunner.exportReplayJSON(), cells: Array.from(ca.cells) };
+    return Array.from(ca.cells);
   };
 
-  const run1 = runSeededCA();
-  assert.ok(run1.exported);
-  const run2 = runSeededCA(run1.exported);
+  const run1 = runSeededCA(987654);
+  const run2 = runSeededCA(987654);
 
-  assert.deepEqual(run2.cells, run1.cells);
+  assert.deepEqual(run2, run1);
   choreographyRunner.reset();
 });
 

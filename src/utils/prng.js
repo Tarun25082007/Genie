@@ -1,4 +1,4 @@
-// Deterministic Seedable Mulberry32 PRNG for Replayable Wishes & Physics/CA Runs
+// Deterministic Seedable Mulberry32 PRNG for Consistent Physics/CA Simulation Runs
 let activeRng = Math.random;
 let currentSeed = null;
 

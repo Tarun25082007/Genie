@@ -1,7 +1,14 @@
 // Settings Modal: Provider Selector (Local Model, Groq, Gemini) + Connection Tester + Audio Synth
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { audioSynth } from '../engine/audioSynth';
-import { testProviderConnection, DEFAULT_OLLAMA_MODEL } from '../services/llmDirector';
+import {
+  testProviderConnection,
+  fetchProviderModels,
+  DEFAULT_OLLAMA_MODEL,
+  DEFAULT_GROQ_MODEL,
+  DEFAULT_GEMINI_MODEL
+} from '../services/llmDirector';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
   safeSetItem,
   safeRemoveItem,
@@ -37,6 +44,25 @@ export default function SettingsModal({
   theme
 }) {
   const [testStatus, setTestStatus] = useState(null);
+  const [modelDiscovery, setModelDiscovery] = useState({ groq: [], gemini: [], loading: null, message: '' });
+  const modalRef = useRef(null);
+  useFocusTrap(modalRef, true);
+
+  const handleLoadModels = async (targetProvider) => {
+    audioSynth.playButton();
+    const credsObj = settings.credentials || {};
+    const key = targetProvider === 'groq'
+      ? (credsObj.groqApiKey || safeGetSessionItem('genie_groqApiKey') || (settings.provider === 'groq' ? credsObj.apiKey || '' : ''))
+      : (credsObj.geminiApiKey || safeGetSessionItem('genie_geminiApiKey') || (settings.provider === 'gemini' ? credsObj.apiKey || '' : ''));
+    setModelDiscovery((prev) => ({ ...prev, loading: targetProvider, message: `Loading ${targetProvider} models...` }));
+    const res = await fetchProviderModels(targetProvider, key);
+    setModelDiscovery((prev) => ({
+      ...prev,
+      loading: null,
+      [targetProvider]: res.success ? res.models : prev[targetProvider],
+      message: res.message
+    }));
+  };
 
   const patchSettings = (updater) => {
     onUpdateSettings((prev) => {
@@ -270,6 +296,7 @@ export default function SettingsModal({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md select-none"
     >
       <div
+        ref={modalRef}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl rounded-2xl border-2 shadow-2xl max-h-[88vh] flex flex-col overflow-hidden"
         style={{
@@ -468,6 +495,33 @@ export default function SettingsModal({
                     className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
                   />
                 </div>
+                <div className="pt-1">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label htmlFor="groq-model-id" className="text-slate-300 text-[10px]">Groq Model ID (optional override):</label>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadModels('groq')}
+                      disabled={modelDiscovery.loading === 'groq'}
+                      className="text-[10px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 disabled:opacity-50"
+                    >
+                      {modelDiscovery.loading === 'groq' ? 'Loading...' : 'Load Models'}
+                    </button>
+                  </div>
+                  <input
+                    id="groq-model-id"
+                    type="text"
+                    list="groq-model-options"
+                    placeholder={DEFAULT_GROQ_MODEL}
+                    value={creds.groqModel ?? ''}
+                    onChange={(e) => handleCredentialChange('groqModel', e.target.value)}
+                    className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
+                  />
+                  <datalist id="groq-model-options">
+                    {modelDiscovery.groq.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                </div>
               </div>
             )}
 
@@ -503,7 +557,40 @@ export default function SettingsModal({
                     className="flex-1 bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
                   />
                 </div>
+                <div className="pt-1">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label htmlFor="gemini-model-id" className="text-slate-300 text-[10px]">Gemini Model ID (optional override):</label>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadModels('gemini')}
+                      disabled={modelDiscovery.loading === 'gemini'}
+                      className="text-[10px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 disabled:opacity-50"
+                    >
+                      {modelDiscovery.loading === 'gemini' ? 'Loading...' : 'Load Models'}
+                    </button>
+                  </div>
+                  <input
+                    id="gemini-model-id"
+                    type="text"
+                    list="gemini-model-options"
+                    placeholder={DEFAULT_GEMINI_MODEL}
+                    value={creds.geminiModel ?? ''}
+                    onChange={(e) => handleCredentialChange('geminiModel', e.target.value)}
+                    className="w-full bg-black/60 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono text-[11px] focus:outline-none focus:border-purple-400"
+                  />
+                  <datalist id="gemini-model-options">
+                    {modelDiscovery.gemini.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                </div>
               </div>
+            )}
+
+            {modelDiscovery.message && (
+              <p aria-live="polite" className="text-[10px] text-slate-400 font-mono">
+                {modelDiscovery.message}
+              </p>
             )}
 
             {/* BYOK Storage Preference: Opt-in Remember on This Device */}

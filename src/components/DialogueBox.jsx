@@ -12,7 +12,8 @@ import {
   Maximize2,
   X,
   Compass,
-  MessageSquare
+  MessageSquare,
+  History
 } from 'lucide-react';
 
 export default function DialogueBox({
@@ -22,11 +23,13 @@ export default function DialogueBox({
   onDismiss,
   isExecuting = false,
   suppressAutoExpand = false,
-  resetTrigger = 0
+  resetTrigger = 0,
+  wishHistory = []
 }) {
   const [displayedText, setDisplayedText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [showLegalBreakdown, setShowLegalBreakdown] = useState(false);
+  const [showWishLog, setShowWishLog] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [positionMode, setPositionMode] = useState(() => {
     return safeGetItem('genie_dialogue_pos') || 'top-right';
@@ -46,9 +49,10 @@ export default function DialogueBox({
   const rawBaseFreq = Number(dialogue?.voiceBaseFreq ?? propVoiceBaseFreq ?? theme?.voiceBaseFreq ?? 130);
   const voiceBaseFreq = Number.isFinite(rawBaseFreq) ? Math.max(40, Math.min(600, rawBaseFreq)) : 130;
 
-  // Collapse legal ruling drawer & restore visibility whenever sandbox resets or dialogue changes
+  // Collapse legal ruling & history drawers whenever sandbox resets or dialogue changes
   useEffect(() => {
     setShowLegalBreakdown(false);
+    setShowWishLog(false);
     if (resetTrigger > 0) {
       setIsMinimized(false);
     }
@@ -59,6 +63,7 @@ export default function DialogueBox({
   useEffect(() => {
     if (isExecuting || suppressAutoExpand) {
       setShowLegalBreakdown(false);
+      setShowWishLog(false);
       setIsMinimized(true);
     } else if (dialogue) {
       setIsMinimized(false);
@@ -238,15 +243,35 @@ export default function DialogueBox({
             {shortSpeaker}
           </span>
 
-          {/* Action Icons: Legal Toggle, Position Switcher, Minimize, Close */}
+          {/* Action Icons: Legal Toggle, Pact Log Toggle, Position Switcher, Minimize, Close */}
           <div className="flex items-center gap-1 shrink-0 ml-auto">
+            {Array.isArray(wishHistory) && wishHistory.length > 0 && (
+              <button
+                type="button"
+                aria-label={showWishLog ? 'Hide wish history log' : 'View wish history log'}
+                aria-expanded={showWishLog}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowWishLog((prev) => !prev);
+                  setShowLegalBreakdown(false);
+                }}
+                title="View Pact Log (previous wishes in this run)"
+                className="flex items-center gap-1 text-[9px] font-pixel text-slate-300 hover:text-white bg-slate-800/80 px-1.5 py-0.5 rounded border border-slate-700 transition-colors"
+              >
+                <History className="w-3 h-3 text-cyan-400 shrink-0" />
+                <span className="hidden md:inline">LOG</span>
+                <span>({wishHistory.length})</span>
+              </button>
+            )}
+
             {loopholeExplanation && (
               <button
                 type="button"
                 aria-label={showLegalBreakdown ? 'Hide legal ruling' : 'View legal ruling'}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setShowLegalBreakdown(!showLegalBreakdown);
+                  setShowLegalBreakdown((prev) => !prev);
+                  setShowWishLog(false);
                 }}
                 title={showLegalBreakdown ? 'Hide Legal Ruling' : 'View Legal Ruling'}
                 className="flex items-center gap-1 text-[9px] font-pixel text-slate-300 hover:text-white bg-slate-800/80 px-1.5 py-0.5 rounded border border-slate-700 transition-colors"
@@ -343,6 +368,30 @@ export default function DialogueBox({
               LEGAL & PHYSICAL POST-MORTEM:
             </span>
             <p className="text-slate-300 text-[11px] leading-relaxed">{loopholeExplanation}</p>
+          </div>
+        )}
+
+        {/* Run Wish History / Pact Log Drawer */}
+        {showWishLog && Array.isArray(wishHistory) && wishHistory.length > 0 && (
+          <div className="mt-2.5 pt-2 border-t border-slate-700/60 bg-black/65 p-2.5 rounded-xl border border-slate-800 text-[10px] font-pixel space-y-1.5 max-h-36 overflow-y-auto animate-in fade-in duration-200">
+            <span className="text-cyan-300 font-bold uppercase block">
+              PACT LOG (THIS RUN):
+            </span>
+            {wishHistory.map((entry) => (
+              <div key={entry.wishNumber} className="p-1.5 rounded-lg bg-black/45 border border-slate-800/80 space-y-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-amber-300 font-bold truncate">
+                    #{entry.wishNumber}: "{entry.wishText}"
+                  </span>
+                  <span className={entry.survived ? 'text-emerald-400 shrink-0' : 'text-rose-400 shrink-0'}>
+                    {entry.survived ? `✓ ${entry.loopholeScore}` : `✗ ${entry.loopholeScore}`}
+                  </span>
+                </div>
+                {entry.loopholeExplanation && (
+                  <p className="text-slate-400 text-[10px] leading-snug">{entry.loopholeExplanation}</p>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </div>

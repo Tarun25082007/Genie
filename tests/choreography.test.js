@@ -143,38 +143,3 @@ test('ChoreographyRunner sanitizes NaN and out-of-range gravity, force, black ho
   assert.ok(runner.cameraFX.shake > 0 && runner.cameraFX.shake <= 60);
   runner.reset();
 });
-
-test('ChoreographyRunner exportReplayJSON / importReplayJSON roundtrip preserves deterministic timeline and seed', () => {
-  const runnerA = new ChoreographyRunner();
-  const eventsA = [];
-  runnerA.handlers.onSpawnObject = (p) => eventsA.push({ type: 'SPAWN', x: p.x, y: p.y });
-  runnerA.handlers.onApplyForce = (p) => eventsA.push({ type: 'FORCE', fx: p.fx, fy: p.fy });
-
-  const scenario = {
-    survived: true,
-    loophole_score: 77,
-    genie_taunt: 'Replay test!',
-    loophole_explanation: 'Deterministic loop.',
-    choreography_timeline: [
-      { time_ms: 40, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 180, y: 320 } },
-      { time_ms: 90, verb: 'APPLY_FORCE', params: { target: 'torso', fx: 4, fy: -6 } }
-    ]
-  };
-
-  runnerA.startScenario(scenario, 123456);
-  const json = runnerA.exportReplayJSON();
-  for (let i = 0; i < 10; i++) runnerA.update(0.02);
-
-  const runnerB = new ChoreographyRunner();
-  const eventsB = [];
-  runnerB.handlers.onSpawnObject = (p) => eventsB.push({ type: 'SPAWN', x: p.x, y: p.y });
-  runnerB.handlers.onApplyForce = (p) => eventsB.push({ type: 'FORCE', fx: p.fx, fy: p.fy });
-
-  const imported = runnerB.importReplayJSON(json);
-  assert.ok(imported && Array.isArray(imported.choreography_timeline));
-  for (let i = 0; i < 10; i++) runnerB.update(0.02);
-
-  assert.deepEqual(eventsB, eventsA);
-  runnerA.reset();
-  runnerB.reset();
-});
