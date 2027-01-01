@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Matter from 'matter-js';
-import { CellularAutomataEngine, CELL_TYPES } from '../src/engine/cellularAutomata.js';
+import { CellularAutomataEngine } from '../src/engine/cellularAutomata.js';
 import { PlayerRagdoll } from '../src/engine/ragdoll.js';
 import {
   createPropFromVerb,
   VALID_SPRITE_DEFORMATIONS,
   normalizeSpriteDeformation,
-  inferSpriteDeformation,
   computeSpriteDeformationTransform,
   renderPropBody
 } from '../src/engine/proceduralProps.js';
@@ -18,8 +17,7 @@ import {
   registerPropTween,
   stepPropTweens,
   applyRagdollStateVerb,
-  registerArenaHazard,
-  stepArenaHazards,
+  stepProjectiles,
   resolvePropTargets
 } from '../src/engine/compositionalVerbs.js';
 import { setRandomSeed } from '../src/utils/prng.js';
@@ -58,7 +56,7 @@ test('PROP_BEHAVIOR supports all 6 autonomous behaviors (charge, swarm, orbit, s
 
   // 1. CHARGE_PLAYER + HOMING_SWARM + ORBIT_PLAYER
   const [charger] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 180, y: 400, vx: 0, vy: 0 }, makeRuntimeProp('CHARGING_STAG', 'WALK_BOUNCE'));
-  const [orbiter] = createPropFromVerb({ prop_type: 'GOLD_BAR', x: 600, y: 300, vx: 0, vy: 0 });
+  const [orbiter] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 600, y: 300, vx: 0, vy: 0 }, makeRuntimeProp('ORBITING_PROP', 'PULSE_GLOW'));
   const [shooter] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 200, y: 160, vx: 0, vy: 0 }, makeRuntimeProp('ICE_TURRET', 'CHOMP'));
   const [grower] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 750, y: 380, vx: 0, vy: 0 }, makeRuntimeProp('GROWING_WEIGHT', 'PULSE_GLOW'));
   const [bouncer] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 320, y: 200, vx: 0, vy: 0 }, makeRuntimeProp('SPIKED_ORB', 'SPIN_SAW'));
@@ -169,76 +167,25 @@ test('RAGDOLL_STATE transitions BURN, FREEZE, STRETCH, SQUASH (non-lethal & leth
   assert.equal(ragdoll.isDead, true);
 });
 
-test('ARENA_HAZARD executes ENCAGE_PLAYER, FLOOD_LAVA, FLOOD_ACID, FLOOD_GOLD, ACID_RAIN, METEOR_SHOWER, LASER_SWEEP', () => {
-  setRandomSeed(777);
-  const { engine, ragdoll, cellular, props } = setupSandboxWorld();
-  const hazards = [];
-
-  // 1. ENCAGE_PLAYER spawns 3 cage walls around torso
-  registerArenaHazard(hazards, { hazard: 'ENCAGE_PLAYER' }, { engine, ragdoll, props, cellular });
-  const cageBars = props.filter((b) => b.customData?.isCage);
-  assert.equal(cageBars.length, 3);
-
-  // 2. FLOOD_GOLD + FLOOD_WATER + ACID_RAIN + FLOOD_LAVA + METEOR_SHOWER + LASER_SWEEP
-  registerArenaHazard(hazards, { hazard: 'FLOOD_GOLD', duration_ms: 800 }, { engine, ragdoll, props, cellular });
-  registerArenaHazard(hazards, { hazard: 'FLOOD_WATER', duration_ms: 800 }, { engine, ragdoll, props, cellular });
-  registerArenaHazard(hazards, { hazard: 'ACID_RAIN', duration_ms: 800 }, { engine, ragdoll, props, cellular });
-  registerArenaHazard(hazards, { hazard: 'FLOOD_LAVA', duration_ms: 800 }, { engine, ragdoll, props, cellular });
-  registerArenaHazard(hazards, { hazard: 'METEOR_SHOWER', duration_ms: 900 }, { engine, ragdoll, props, cellular });
-  registerArenaHazard(hazards, { hazard: 'LASER_SWEEP', start_x: 100, end_x: 800, duration_ms: 800 }, { engine, ragdoll, props, cellular });
-
-  for (let i = 0; i < 30; i++) {
-    stepArenaHazards(hazards, { engine, ragdoll, props, cellular, isHarmless: true }, 1000 / 60);
-    Engine.update(engine, 1000 / 60);
-  }
-
-  let goldCount = 0;
-  let lavaCount = 0;
-  let acidCount = 0;
-  let waterCount = 0;
-  for (let idx = 0; idx < cellular.cells.length; idx++) {
-    const c = cellular.cells[idx];
-    if (c === CELL_TYPES.GOLD) goldCount++;
-    else if (c === CELL_TYPES.LAVA) lavaCount++;
-    else if (c === CELL_TYPES.ACID) acidCount++;
-    else if (c === CELL_TYPES.WATER) waterCount++;
-  }
-
-  assert.ok(goldCount > 0, 'FLOOD_GOLD should spawn GOLD cells');
-  assert.ok(lavaCount > 0, 'FLOOD_LAVA should spawn LAVA cells');
-  assert.ok(acidCount > 0, 'ACID_RAIN should spawn ACID cells');
-  assert.ok(waterCount > 0, 'FLOOD_WATER should spawn WATER cells');
-  assert.ok(props.some((p) => p.customData?.propType === 'meteor'), 'METEOR_SHOWER should spawn METEOR props');
-  assert.ok(props.some((p) => p.customData?.propType === 'gold_bar'), 'FLOOD_GOLD should spawn GOLD_BAR props');
-
-  const activeLaser = hazards.find((h) => h.hazard === 'LASER_SWEEP');
-  assert.ok(activeLaser && activeLaser.beamX > 150, `LASER_SWEEP should advance beamX from 100, got ${activeLaser?.beamX}`);
-  setRandomSeed(null);
-});
-
-test('Terraria / Stardew Valley procedural sprite deformations cover WALK_BOUNCE, CHOMP, FLAP_WINGS, WOBBLE_SLIME, SPIN_SAW, PULSE_GLOW', () => {
+test('Explicit sprite deformations cover WALK_BOUNCE, CHOMP, FLAP_WINGS, WOBBLE_SLIME, SPIN_SAW, PULSE_GLOW without keyword inference', () => {
   assert.deepEqual(
     Array.from(VALID_SPRITE_DEFORMATIONS).sort(),
     ['CHOMP', 'FLAP_WINGS', 'PULSE_GLOW', 'SPIN_SAW', 'WALK_BOUNCE', 'WOBBLE_SLIME']
   );
 
-  // 1. Automatic inference from prop names, normalization aliases, and PROP_BEHAVIOR fallback
+  // 1. Normalization aliases & NONE opt-out (no hardcoded keyword regex inference)
   assert.equal(normalizeSpriteDeformation('FLOAT_WAVE'), 'PULSE_GLOW');
   assert.equal(normalizeSpriteDeformation('NONE'), null);
-  assert.equal(inferSpriteDeformation('PROCEDURAL_HORNED_DEER'), 'WALK_BOUNCE');
-  assert.equal(inferSpriteDeformation('GIANT_SHARK_JAW'), 'CHOMP');
-  assert.equal(inferSpriteDeformation('PROCEDURAL_FIRE_DRAGON'), 'FLAP_WINGS');
-  assert.equal(inferSpriteDeformation('TOXIC_SLIME_BLOB'), 'WOBBLE_SLIME');
-  assert.equal(inferSpriteDeformation('BUZZSAW_BLADE'), 'SPIN_SAW');
-  assert.equal(inferSpriteDeformation('ARCANE_CRYSTAL_ORB'), 'PULSE_GLOW');
-  assert.equal(inferSpriteDeformation('MYSTERY_BOX', 'BOUNCE_CHAOS'), 'WOBBLE_SLIME');
 
-  // 2. createPropFromVerb respects explicit anim_style, NONE opt-out, and infers living sprites
+  // 2. createPropFromVerb respects explicit anim_style, NONE opt-out, and leaves omitted animStyle null
   const [explicitChomp] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 120, y: 400, anim_style: 'CHOMP' }, makeRuntimeProp('RUNTIME_CHEST', 'PULSE_GLOW'));
   assert.equal(explicitChomp.customData.animStyle, 'CHOMP');
 
   const [optedOut] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 120, y: 400, anim_style: 'NONE' }, makeRuntimeProp('DRAGON_STATUE', 'FLAP_WINGS'));
   assert.equal(optedOut.customData.animStyle, null);
+
+  const [noAnim] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 120, y: 400 }, { name: 'DRAGON_SAW', palette: { '.': null, A: '#fff' }, matrix: Array.from({ length: 16 }, () => '..AAAAAAAAAAAA..') });
+  assert.equal(noAnim.customData.animStyle, null);
 
   // 3. Transform kinematics across timeMs for all 6 modes
   const walkDeform = computeSpriteDeformationTransform('WALK_BOUNCE', 250, explicitChomp);
@@ -341,14 +288,11 @@ test('Terraria / Stardew Valley procedural sprite deformations cover WALK_BOUNCE
     const [glowBody] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 220, y: 320, anim_style: 'PULSE_GLOW' }, makeRuntimeProp('GLOW_ORB', 'PULSE_GLOW'));
     renderPropBody(mockRenderCtx, glowBody, 240);
 
-    const [goldBody] = createPropFromVerb({ prop_type: 'GOLD_BAR', x: 240, y: 320 });
-    renderPropBody(mockRenderCtx, goldBody, 240);
-
-    const [meteorBody] = createPropFromVerb({ prop_type: 'METEOR', x: 280, y: 320 });
-    renderPropBody(mockRenderCtx, meteorBody, 240);
-
     const [geomCircle] = createPropFromVerb({ prop_type: 'GEOMETRIC', shape: 'circle', x: 300, y: 320 });
     renderPropBody(mockRenderCtx, geomCircle, 240);
+
+    const [geomRect] = createPropFromVerb({ prop_type: 'GEOMETRIC', shape: 'rect', x: 340, y: 320 });
+    renderPropBody(mockRenderCtx, geomRect, 240);
   } finally {
     globalThis.document = originalDocument;
   }
@@ -396,40 +340,18 @@ test('registerPropBehavior evicts conflicting movement behaviors, computes scale
   assert.equal(tweens[0].toScale, null);
 });
 
-test('Regression: ENCAGE_PLAYER static cage bars are ignored by resolvePropTargets LAST_SPAWNED and ALL', () => {
-  const { engine, ragdoll, props } = setupSandboxWorld();
-  const [dynProp] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 200, y: 300 }, makeRuntimeProp('MY_ORB', 'PULSE_GLOW'));
-  props.push(dynProp);
-  World.add(engine.world, dynProp);
-  const lastSpawned = [dynProp];
-
-  const hazards = [];
-  registerArenaHazard(hazards, { hazard: 'ENCAGE_PLAYER', duration_ms: 2000 }, { engine, ragdoll, props });
-
-  assert.ok(props.some((b) => b.customData?.isCage), 'ENCAGE_PLAYER should spawn isCage static bars');
-  const lastTargets = resolvePropTargets(props, lastSpawned, 'LAST_SPAWNED');
-  const allTargets = resolvePropTargets(props, lastSpawned, 'ALL');
-
-  assert.deepEqual(lastTargets, [dynProp]);
-  assert.deepEqual(allTargets, [dynProp]);
-  assert.equal(MAX_TOTAL_PROPS, 48);
-});
-
-test('Regression: LASER_SWEEP throttles damage, projectiles expire, squash zeroes health, and non-lethal BURN extinguishes', () => {
+test('Regression: resolvePropTargets ignores static isCage bodies, projectiles expire, squash zeroes health, and non-lethal BURN extinguishes', () => {
   const { engine, ragdoll, props, cellular } = setupSandboxWorld();
 
-  // 1. LASER_SWEEP deals throttled damage (not every 16ms tick)
-  const hazards = [];
-  registerArenaHazard(hazards, {
-    hazard: 'LASER_SWEEP',
-    start_x: ragdoll.parts.rightArm.position.x,
-    end_x: ragdoll.parts.rightArm.position.x,
-    duration_ms: 1000
-  }, { engine, ragdoll, props, cellular, isHarmless: false });
-  for (let i = 0; i < 6; i++) {
-    stepArenaHazards(hazards, { engine, ragdoll, props, cellular, isHarmless: false }, 16.67);
-  }
-  assert.equal(ragdoll.health, 82, 'LASER_SWEEP should damage once per cooldown window (100 - 18 = 82), not every tick');
+  // 1. resolvePropTargets skips static isCage bodies
+  const [dynProp] = createPropFromVerb({ prop_type: 'CUSTOM_PROP', x: 200, y: 300 }, makeRuntimeProp('MY_ORB', 'PULSE_GLOW'));
+  const cageBar = Bodies.rectangle(480, 400, 14, 136, { isStatic: true, label: 'static_bar' });
+  cageBar.customData = { isCage: true };
+  props.push(dynProp, cageBar);
+  World.add(engine.world, [dynProp, cageBar]);
+  assert.deepEqual(resolvePropTargets(props, [dynProp], 'LAST_SPAWNED'), [dynProp]);
+  assert.deepEqual(resolvePropTargets(props, [dynProp], 'ALL'), [dynProp]);
+  assert.equal(MAX_TOTAL_PROPS, 48);
 
   // 2. Non-lethal BURN auto-extinguishes after duration_ms
   ragdoll.resurrect(480, 440, null, { silent: true });
@@ -445,11 +367,11 @@ test('Regression: LASER_SWEEP throttles damage, projectiles expire, squash zeroe
   assert.equal(ragdoll.isDead, true);
   assert.equal(ragdoll.health, 0);
 
-  // 4. Temporary projectiles expire even when hazardsState is empty
+  // 4. Temporary projectiles expire via stepProjectiles
   const proj = Bodies.circle(300, 300, 9, { label: 'prop_projectile' });
   proj.customData = { propType: 'projectile', isProjectile: true, lifeMs: 100 };
   props.push(proj);
   World.add(engine.world, proj);
-  stepArenaHazards([], { engine, ragdoll, props, cellular }, 150);
+  stepProjectiles(props, engine, 150);
   assert.equal(props.includes(proj), false, 'Expired projectile should be removed from props');
 });

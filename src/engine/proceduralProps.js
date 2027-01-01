@@ -1,6 +1,5 @@
-// Matter.js Rigid Body Prop Builder + Runtime Custom 16x16 Pixel Sprites + Geometric Hazard Bodies
+// Matter.js Rigid Body Prop Builder + Runtime Custom 16x16 Pixel Sprites + Pure Geometric Primitives
 import Matter from 'matter-js';
-import { getOffscreenParametricSprite } from './parametricSpriteEngine.js';
 
 const { Bodies, Body } = Matter;
 
@@ -42,37 +41,6 @@ export function buildSecondAnimationFrame(matrix = []) {
     }
     return clean;
   });
-}
-
-export function inferSpriteDeformation(propNameOrKey = '', behavior = '') {
-  const rawUpper = String(propNameOrKey || '').toUpperCase();
-  const name = rawUpper.replace(/[^A-Z0-9]+/g, ' ').trim();
-  if (/\b(SAW|BUZZSAW|BLADE|SHURIKEN|GEAR|COG|SPINNER|WHEEL|PROPELLER|DRILL|TORNADO)\b/.test(name) || /SAW|SPIN/.test(rawUpper)) {
-    return 'SPIN_SAW';
-  }
-  if (/\b(SLIME|JELLY|BLOB|OOZE|PUDDING|MUCUS|GEL)\b/.test(name) || /SLIME|JELLY|BLOB/.test(rawUpper)) {
-    return 'WOBBLE_SLIME';
-  }
-  if (/\b(SHARK|JAW|JAWS|TEETH|MIMIC|TRAP|CHOMP|SANDWICH|BURGER|TACO|CROC|CROCODILE|TREX|DINO|WOLF|DOG|HOUND|HOTDOG|REPTILE|BEAST)\b/.test(name) || /\bT REX\b/.test(name) || /CHOMP|JAW/.test(rawUpper)) {
-    return 'CHOMP';
-  }
-  if (/\b(WING|WINGS|DRAGON|WYRM|DRAKE|BAT|BIRD|EAGLE|OWL|DUCK|PENGUIN|BEE|WASP|FAIRY|ANGEL|BUTTERFLY|MOTH|UFO|MOTHERSHIP|BALLOON|BALLOONS|PIGEON|HAWK)\b/.test(name)) {
-    return 'FLAP_WINGS';
-  }
-  if (/\b(NUKE|ATOMIC|THERMONUCLEAR|ORB|CRYSTAL|STAR|MAGIC|LASER|GEM|DIAMOND|RUBY|EMERALD|GOLD|COIN|METEOR|SUN|PLASMA|GHOST|SOUL|LAMP|HEART|CURSED|QUANTUM|CORE|SNOWFLAKE|RODENT)\b/.test(name)) {
-    return 'PULSE_GLOW';
-  }
-  if (/\b(DEER|BUCK|STAG|HORSE|BULL|TRAIN|LOCOMOTIVE|CAR|VEHICLE|GOLEM|STATUE|ZOMBIE|SKELETON|SOLDIER|KNIGHT|ROBOT|SPIDER|CAT|BEAR|LION|TIGER|CHICKEN|COW|PIG|KAIJU|GODZILLA)\b/.test(name)) {
-    return 'WALK_BOUNCE';
-  }
-
-  const beh = String(behavior || '').toUpperCase();
-  if (beh === 'CHARGE_PLAYER') return 'WALK_BOUNCE';
-  if (beh === 'HOMING_SWARM') return 'FLAP_WINGS';
-  if (beh === 'ORBIT_PLAYER' || beh === 'GROW_CONTINUOUSLY') return 'PULSE_GLOW';
-  if (beh === 'BOUNCE_CHAOS') return 'WOBBLE_SLIME';
-  if (beh === 'SHOOT_PROJECTILES') return 'CHOMP';
-  return null;
 }
 
 export function computeSpriteDeformationTransform(style, timeMs = 0, body = null) {
@@ -238,65 +206,8 @@ export function getOffscreenPixelSprite(spriteDef, pixelSize = 3) {
   return canvas;
 }
 
-export const TETRIS_SHAPES = {
-  TETRIS_I: {
-    cells: [[0, 0], [1, 0], [2, 0], [3, 0]],
-    color: '#00f5d4',
-    border: '#00bbf9'
-  },
-  TETRIS_O: {
-    cells: [[0, 0], [1, 0], [0, 1], [1, 1]],
-    color: '#ffd166',
-    border: '#ffb703'
-  },
-  TETRIS_T: {
-    cells: [[1, 0], [0, 1], [1, 1], [2, 1]],
-    color: '#9d4edd',
-    border: '#7b2cbf'
-  },
-  TETRIS_L: {
-    cells: [[2, 0], [0, 1], [1, 1], [2, 1]],
-    color: '#f77f00',
-    border: '#d62828'
-  },
-  TETRIS_Z: {
-    cells: [[0, 0], [1, 0], [1, 1], [2, 1]],
-    color: '#ef233c',
-    border: '#d90429'
-  }
-};
-
-export function createTetrisBody(shapeKey = 'TETRIS_T', x = 480, y = 90, tileSize = 20) {
-  const shape = TETRIS_SHAPES[shapeKey] || TETRIS_SHAPES.TETRIS_T;
-  const parts = shape.cells.map(([cx, cy]) => {
-    return Bodies.rectangle(
-      x + cx * tileSize,
-      y + cy * tileSize,
-      tileSize,
-      tileSize,
-      { render: { visible: false } }
-    );
-  });
-
-  const compound = Body.create({
-    parts,
-    restitution: 0.15,
-    friction: 0.8,
-    density: 0.005,
-    label: `tetris_${shapeKey}`
-  });
-
-  compound.customData = {
-    propType: 'tetris',
-    shape,
-    tileSize
-  };
-
-  return compound;
-}
-
 /**
- * Builds Matter.js bodies according to SPAWN_OBJECT verb params & customPropDef
+ * Builds Matter.js bodies according to SPAWN_OBJECT verb params & runtime customPropDef
  */
 export function createPropFromVerb(params = {}, customPropDef = null) {
   const safeNum = (val, fallback) => {
@@ -317,7 +228,7 @@ export function createPropFromVerb(params = {}, customPropDef = null) {
   const startX = safeNum(params.x, 480);
   const startY = safeNum(params.y, 90);
 
-  const isRenderableDef = (def) => Boolean(def && (def.matrix || def.visual_spec));
+  const isRenderableDef = (def) => Boolean(def && Array.isArray(def.matrix) && def.matrix.length > 0);
   const effectiveCustomProp = isRenderableDef(params.custom_prop)
     ? params.custom_prop
     : (isRenderableDef(customPropDef) ? customPropDef : null);
@@ -328,15 +239,9 @@ export function createPropFromVerb(params = {}, customPropDef = null) {
     const rawY = count === 1
       ? startY
       : startY + (startY > 240 ? -(i % 5) * 30 : (i % 5) * 28);
-    const rawProp = String(params.prop_type || params.type || 'CUSTOM_PROP').toUpperCase();
     let body;
 
-    if (rawProp.startsWith('TETRIS_')) {
-      const tileSize = cleanScale(4, 1, 10) * 5;
-      const clampedX = Math.max(80, Math.min(840, rawX));
-      const clampedY = Math.max(60, Math.min(460, rawY));
-      body = createTetrisBody(rawProp, clampedX, clampedY, tileSize);
-    } else if (effectiveCustomProp && rawProp !== 'GOLD_BAR' && rawProp !== 'METEOR') {
+    if (effectiveCustomProp) {
       // Render runtime 16x16 custom pixel sprite generated by the LLM Director
       const fallbackScale = posNum(effectiveCustomProp.scale, 4.5, 0.5, 12);
       const scale = cleanScale(fallbackScale);
@@ -357,33 +262,6 @@ export function createPropFromVerb(params = {}, customPropDef = null) {
         width: w,
         height: h
       };
-    } else if (rawProp === 'GOLD_BAR') {
-      // Internal geometric body for FLOOD_GOLD compositional arena hazard
-      const scale = cleanScale(3);
-      const w = 16 * scale;
-      const h = 8 * scale;
-      const clampedX = Math.max(36 + w / 2 + 4, Math.min(924 - w / 2 - 4, rawX));
-      const clampedY = Math.max(36 + h / 2 + 4, Math.min(504 - h / 2 - 4, rawY));
-      body = Bodies.rectangle(clampedX, clampedY, w, h, {
-        mass: cleanMass(60),
-        restitution: cleanRest(0.4),
-        friction: 0.5,
-        label: 'prop_gold_bar'
-      });
-      body.customData = { propType: 'gold_bar', width: w, height: h, scale };
-    } else if (rawProp === 'METEOR') {
-      // Internal geometric body for METEOR_SHOWER compositional arena hazard
-      const scale = cleanScale(4);
-      const r = 10 * scale;
-      const clampedX = Math.max(36 + r + 4, Math.min(924 - r - 4, rawX));
-      const clampedY = Math.max(36 + r + 4, Math.min(504 - r - 4, rawY));
-      body = Bodies.circle(clampedX, clampedY, r, {
-        mass: cleanMass(320),
-        restitution: cleanRest(0.2),
-        friction: 0.6,
-        label: 'prop_meteor'
-      });
-      body.customData = { propType: 'meteor', radius: r, scale };
     } else {
       // Pure geometric primitive when no custom pixel matrix is supplied
       const scale = cleanScale(4);
@@ -415,16 +293,14 @@ export function createPropFromVerb(params = {}, customPropDef = null) {
       }
     }
 
-    // Resolve Terraria / Stardew Valley procedural sprite deformation mode
+    // Apply explicit LLM-supplied sprite deformation mode (no keyword guessing)
     const rawExplicitAnim = params.anim_style ?? params.deformation ?? params.sprite_anim;
     const isExplicitNone = typeof rawExplicitAnim === 'string' && /^(NONE|STATIC)$/i.test(rawExplicitAnim.trim());
     let animStyle = isExplicitNone ? null : normalizeSpriteDeformation(rawExplicitAnim);
     if (!animStyle && !isExplicitNone) {
       const customAnimRaw = effectiveCustomProp?.anim_style ?? effectiveCustomProp?.deformation;
       const customIsNone = typeof customAnimRaw === 'string' && /^(NONE|STATIC)$/i.test(customAnimRaw.trim());
-      animStyle = customIsNone
-        ? null
-        : (normalizeSpriteDeformation(customAnimRaw) || inferSpriteDeformation(effectiveCustomProp?.name || rawProp));
+      animStyle = customIsNone ? null : normalizeSpriteDeformation(customAnimRaw);
     }
     if (!body.customData) body.customData = {};
     body.customData.animStyle = animStyle;
@@ -512,10 +388,7 @@ export function renderPropBody(ctx, body, timeMs = (typeof performance !== 'unde
     deform.style !== null &&
     deform.style !== 'SPIN_SAW' &&
     deform.style !== 'PULSE_GLOW' &&
-    propType !== 'tetris' &&
-    propType !== 'cage_bar' &&
-    propType !== 'projectile' &&
-    propType !== 'gold_bar';
+    propType !== 'projectile';
 
   ctx.save();
   ctx.imageSmoothingEnabled = false;
@@ -567,52 +440,6 @@ export function renderPropBody(ctx, body, timeMs = (typeof performance !== 'unde
     ctx.beginPath();
     ctx.arc(0, 0, Math.max(3, r * 0.55), 0, Math.PI * 2);
     ctx.fill();
-  } else if (propType === 'cage_bar') {
-    const w = custom.width || 14;
-    const h = custom.height || 136;
-    ctx.fillStyle = custom.color || '#64748b';
-    ctx.fillRect(-w / 2, -h / 2, w, h);
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(-w / 2, -h / 2, w, h);
-
-    // Optional front prison bars hanging down from roof bar without blocking center physics
-    if (custom.cageGrateWidth && custom.cageGrateHeight) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
-      ctx.lineWidth = 3;
-      const halfSpan = custom.cageGrateWidth / 2;
-      for (let gx = -halfSpan + 16; gx < halfSpan; gx += 20) {
-        ctx.beginPath();
-        ctx.moveTo(gx, h / 2);
-        ctx.lineTo(gx, h / 2 + custom.cageGrateHeight);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-  } else if (propType === 'tetris') {
-    const { shape, tileSize } = custom;
-    const n = shape.cells.length || 1;
-    let meanCx = 0;
-    let meanCy = 0;
-    for (let i = 0; i < n; i++) {
-      meanCx += shape.cells[i][0];
-      meanCy += shape.cells[i][1];
-    }
-    meanCx /= n;
-    meanCy /= n;
-
-    ctx.lineWidth = 2;
-    shape.cells.forEach(([cx, cy]) => {
-      const px = (cx - meanCx - 0.5) * tileSize;
-      const py = (cy - meanCy - 0.5) * tileSize;
-      ctx.fillStyle = shape.color;
-      ctx.fillRect(px, py, tileSize, tileSize);
-      ctx.strokeStyle = shape.border;
-      ctx.strokeRect(px, py, tileSize, tileSize);
-      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
-      ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
-    });
   } else if (propType === 'custom_sprite' && custom.customDef) {
     let activeDef = custom.customDef;
     if (Array.isArray(activeDef.matrix_frame2) && activeDef.matrix_frame2.length > 0 && Math.floor(safeTimeMs / 180) % 2 === 1) {
@@ -623,83 +450,12 @@ export function renderPropBody(ctx, body, timeMs = (typeof performance !== 'unde
       };
     }
     const pixelScale = custom.scale ?? activeDef.scale ?? 4;
-    const hasMatrix = Array.isArray(activeDef.matrix) && activeDef.matrix.length > 0;
-    // Prefer the LLM-generated 2-frame 16x16 matrix sprite when supplied; fall back to
-    // the parametric 64x64 sprite engine scaled to match the physics hitbox dimensions.
-    const matrixCanvas = hasMatrix ? getOffscreenPixelSprite(activeDef, pixelScale) : null;
+    const matrixCanvas = Array.isArray(activeDef.matrix) && activeDef.matrix.length > 0
+      ? getOffscreenPixelSprite(activeDef, pixelScale)
+      : null;
     if (matrixCanvas) {
       drawDeformedOffscreenSprite(ctx, matrixCanvas, deform, flipX);
-    } else {
-      const gs = custom.growScale || 1;
-      const targetSize = Math.max(24, Math.min(192, Math.round((custom.width || (16 * pixelScale)) / gs)));
-      const parametricCanvas = getOffscreenParametricSprite(
-        custom.customDef.visual_spec || null,
-        custom.customDef.name || '',
-        targetSize
-      );
-      if (parametricCanvas) {
-        drawDeformedOffscreenSprite(ctx, parametricCanvas, deform, flipX);
-      }
     }
-  } else if (propType === 'gold_bar') {
-    const gs = custom.growScale || 1;
-    const w = (custom.width || 48) / gs;
-    const h = (custom.height || 24) / gs;
-    // Trapezoidal metallic gold ingot
-    ctx.fillStyle = '#f59e0b';
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.42, -h * 0.5);
-    ctx.lineTo(w * 0.42, -h * 0.5);
-    ctx.lineTo(w * 0.5, h * 0.5);
-    ctx.lineTo(-w * 0.5, h * 0.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#92400e';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // Top bevel highlight & glint
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(-w * 0.34, -h * 0.32, w * 0.68, h * 0.28);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(-w * 0.25, -h * 0.25, w * 0.16, h * 0.14);
-  } else if (propType === 'meteor') {
-    const gs = custom.growScale || 1;
-    const r = (custom.radius || 32) / gs;
-    if (typeof ctx.createRadialGradient === 'function') {
-      const glow = ctx.createRadialGradient(0, 0, r * 0.35, 0, 0, r * 1.45);
-      glow.addColorStop(0, 'rgba(255, 130, 30, 0.85)');
-      glow.addColorStop(0.65, 'rgba(239, 68, 68, 0.45)');
-      glow.addColorStop(1, 'rgba(255, 50, 0, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Craggy asteroid silhouette
-    ctx.fillStyle = '#57534e';
-    ctx.beginPath();
-    const lobes = 9;
-    for (let k = 0; k < lobes; k++) {
-      const ang = (k / lobes) * Math.PI * 2;
-      const rad = r * (k % 2 === 0 ? 1.0 : 0.84);
-      const px = Math.cos(ang) * rad;
-      const py = Math.sin(ang) * rad;
-      if (k === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#f97316';
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-
-    // Craters
-    ctx.fillStyle = '#292524';
-    ctx.beginPath();
-    ctx.arc(-r * 0.32, -r * 0.2, r * 0.22, 0, Math.PI * 2);
-    ctx.arc(r * 0.28, r * 0.25, r * 0.16, 0, Math.PI * 2);
-    ctx.fill();
   } else if (custom.radius) {
     const gs = custom.growScale || 1;
     const r = custom.radius / gs;

@@ -92,7 +92,7 @@ export class VFXSystem {
   // =========================================================================
   // 3. PROP-SPECIFIC IMPACT DEBRIS EXPLOSION
   // =========================================================================
-  spawnImpactDebris(x, y, propType = 'GENERIC', intensity = 1.0) {
+  spawnImpactDebris(x, y, _propType = 'GENERIC', intensity = 1.0) {
     const safeIntensity = Number.isFinite(Number(intensity)) ? Math.max(0.2, Math.min(3.5, Number(intensity))) : 1.0;
     const count = Math.floor(18 * safeIntensity);
 
@@ -103,60 +103,12 @@ export class VFXSystem {
       const vx = Math.cos(angle) * speed;
       const vy = Math.sin(angle) * speed;
 
-      let debrisType = 'dust';
-      let color = '#94a3b8';
-      let size = 3 + random() * 3;
-      let rotation = random() * Math.PI * 2;
-      let rotSpeed = (random() - 0.5) * 0.4;
-      let bounce = 0.45;
-
-      const pUpper = String(propType).toUpperCase();
-
-      if (pUpper.includes('SANDWICH') || pUpper.includes('BLT') || pUpper.includes('SUB')) {
-        // Bacon slice, tomato wedge, lettuce shred, cheese, bread crumb
-        const r = random();
-        if (r < 0.25) { debrisType = 'lettuce'; color = '#38b000'; size = 7; }
-        else if (r < 0.5) { debrisType = 'tomato'; color = '#d90429'; size = 6; }
-        else if (r < 0.75) { debrisType = 'bacon'; color = '#7f1d1d'; size = 8; }
-        else { debrisType = 'crumb'; color = '#e9c46a'; size = 4; }
-      } else if (pUpper.includes('GOLD') || pUpper.includes('COIN') || pUpper.includes('MONEY')) {
-        debrisType = 'coin';
-        color = '#ffd166';
-        size = 5;
-        bounce = 0.7;
-      } else if (pUpper.includes('PIANO')) {
-        debrisType = random() < 0.6 ? 'piano_key' : 'sheet_music';
-        color = random() < 0.5 ? '#ffffff' : '#0f172a';
-        size = 6;
-        bounce = 0.6;
-      } else if (pUpper.includes('BELL')) {
-        debrisType = 'bronze_spark';
-        color = '#d97706';
-        size = 5;
-        bounce = 0.65;
-      } else if (pUpper.includes('CAR') || pUpper.includes('SAFE') || pUpper.includes('ANVIL')) {
-        debrisType = random() < 0.6 ? 'spark' : 'shrapnel';
-        color = random() < 0.5 ? '#f8f9fa' : '#fbbf24';
-        size = 3;
-        bounce = 0.55;
-      } else if (
-        pUpper.includes('METEOR') ||
-        pUpper.includes('FIRE') ||
-        pUpper.includes('DRAGON') ||
-        pUpper.includes('WYRM') ||
-        pUpper.includes('NUKE') ||
-        pUpper.includes('BOMB') ||
-        pUpper.includes('LAVA')
-      ) {
-        debrisType = 'fire_spark';
-        color = random() < 0.5 ? '#ef4444' : '#f97316';
-        size = 4;
-        bounce = 0.3;
-      } else {
-        debrisType = 'stone_chip';
-        color = '#64748b';
-        size = 3;
-      }
+      const debrisType = random() < 0.35 ? 'spark' : 'stone_chip';
+      const color = debrisType === 'spark' ? '#f8f9fa' : '#64748b';
+      const size = 3 + random() * 2;
+      const rotation = random() * Math.PI * 2;
+      const rotSpeed = (random() - 0.5) * 0.4;
+      const bounce = debrisType === 'spark' ? 0.55 : 0.45;
 
       this.debris.push({
         x: x + (random() - 0.5) * 16,

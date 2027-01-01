@@ -13,11 +13,6 @@ import {
   testProviderConnection,
   interpretWishWithDirector
 } from '../src/services/llmDirector.js';
-import {
-  inferVisualSpecFromName,
-  sanitizeVisualSpec,
-  VALID_ARCHETYPES
-} from '../src/engine/parametricSpriteEngine.js';
 import { AudioSynth } from '../src/engine/audioSynth.js';
 import { VFXSystem } from '../src/engine/vfxSystem.js';
 
@@ -88,32 +83,6 @@ test('AI freely decides survival, outcome_mode, and is_true_ending even on final
   } finally {
     globalThis.fetch = origFetch;
   }
-});
-
-test('parametricSpriteEngine infers archetypes and sanitizes draw_ops safely', () => {
-  const goldSpec = inferVisualSpecFromName('1kg gold block');
-  assert.equal(goldSpec.archetype, 'gold_bar');
-  assert.equal(goldSpec.material, 'gold');
-
-  const dragonSpec = inferVisualSpecFromName('burning cursed dragon');
-  assert.equal(dragonSpec.archetype, 'dragon');
-  assert.ok(dragonSpec.modifiers.includes('burning'));
-  assert.ok(dragonSpec.modifiers.includes('cursed'));
-  assert.ok(VALID_ARCHETYPES.has(dragonSpec.archetype));
-
-  const customOps = sanitizeVisualSpec({
-    archetype: 'nonexistent_thing',
-    material: 'invalid_mat',
-    primary_color: 'not-a-color',
-    draw_ops: [
-      { kind: 'circle', cx: 32, cy: 32, r: 999, color: '#10b981' },
-      { kind: 'script_injection', x: 0 }
-    ]
-  });
-  assert.equal(customOps.material, 'gold');
-  assert.equal(customOps.primary_color, undefined);
-  assert.equal(customOps.draw_ops.length, 1);
-  assert.equal(customOps.draw_ops[0].r, 32);
 });
 
 test('AudioSynth.playOutcomeCue runs safely without throwing across all outcome modes', () => {
@@ -236,8 +205,7 @@ test('Security & review regressions: CINEMATIC strips lethal flips, endpoint/mod
       { time_ms: 100, verb: 'DESTROY_JOINT', params: { joint: 'neck', blood_burst: 200 } },
       { time_ms: 200, verb: 'WORLD_MODIFIER', params: { modifier: 'DELETE_FLOOR' } },
       { time_ms: 300, verb: 'CAMERA_FX', params: { effect: 'RED_FLASH' } },
-      { time_ms: 400, verb: 'EMIT_PARTICLES', params: { type: 'BLOOD', x: 480, y: 200, count: 100 } },
-      { time_ms: 500, verb: 'ARENA_HAZARD', params: { hazard: 'FLOOD_LAVA', duration_ms: 1000 } }
+      { time_ms: 400, verb: 'EMIT_PARTICLES', params: { type: 'BLOOD', x: 480, y: 200, count: 100 } }
     ],
     { survived: true, outcomeMode: OUTCOME_MODES.CINEMATIC }
   );
@@ -245,7 +213,7 @@ test('Security & review regressions: CINEMATIC strips lethal flips, endpoint/mod
   assert.equal(flipped.some((s) => s.verb === 'WORLD_MODIFIER' && s.params.modifier === 'DELETE_FLOOR'), false);
   assert.equal(flipped.some((s) => s.verb === 'CAMERA_FX' && s.params.effect === 'RED_FLASH'), false);
   assert.equal(flipped.some((s) => s.verb === 'EMIT_PARTICLES' && s.params.type === 'BLOOD'), false);
-  assert.equal(flipped.some((s) => s.verb === 'ARENA_HAZARD' && s.params.hazard === 'FLOOD_GOLD' && s.params.nonLethal === true), true);
+  assert.equal(flipped.some((s) => s.verb === 'EMIT_PARTICLES' && s.params.type === 'SPARK'), true);
 
   // 2. [SEC-5] Endpoint & Gemini model sanitization
   assert.equal(validateOllamaEndpoint('http://127.0.0.1:11434///'), 'http://127.0.0.1:11434');

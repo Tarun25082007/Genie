@@ -22,8 +22,7 @@ export const VALID_CHOREOGRAPHY_VERBS = new Set([
   'CAMERA_FX',
   'PROP_BEHAVIOR',
   'TWEEN_PROP',
-  'RAGDOLL_STATE',
-  'ARENA_HAZARD'
+  'RAGDOLL_STATE'
 ]);
 
 export const MAX_TIMELINE_STEPS = 24;

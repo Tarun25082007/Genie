@@ -77,19 +77,17 @@ test('ChoreographyRunner handles RED_FLASH, deterministic timeouts, and reset cl
   assert.equal(runner.isPlaying, false);
 });
 
-test('ChoreographyRunner.executeVerb dispatches PROP_BEHAVIOR, TWEEN_PROP, RAGDOLL_STATE, and ARENA_HAZARD', () => {
+test('ChoreographyRunner.executeVerb dispatches PROP_BEHAVIOR, TWEEN_PROP, and RAGDOLL_STATE', () => {
   const runner = new ChoreographyRunner();
   const captured = {
     propBehavior: [],
     tweenProp: [],
-    ragdollState: [],
-    arenaHazard: []
+    ragdollState: []
   };
 
   runner.handlers.onPropBehavior = (params) => captured.propBehavior.push(params);
   runner.handlers.onTweenProp = (params) => captured.tweenProp.push(params);
   runner.handlers.onRagdollState = (params) => captured.ragdollState.push(params);
-  runner.handlers.onArenaHazard = (params) => captured.arenaHazard.push(params);
 
   runner.startScenario({
     survived: true,
@@ -97,7 +95,6 @@ test('ChoreographyRunner.executeVerb dispatches PROP_BEHAVIOR, TWEEN_PROP, RAGDO
       { time_ms: 0, verb: 'PROP_BEHAVIOR', params: { target: 'LAST_SPAWNED', behavior: 'ORBIT_PLAYER', radius: 90 } },
       { time_ms: 10, verb: 'TWEEN_PROP', params: { target: 'LAST_SPAWNED', to_x: 480, to_y: 220, duration_ms: 500 } },
       { time_ms: 20, verb: 'RAGDOLL_STATE', params: { state: 'PETRIFY_STONE' } },
-      { time_ms: 30, verb: 'ARENA_HAZARD', params: { hazard: 'ENCAGE_PLAYER' } },
       { time_ms: 35, verb: 'WORLD_MODIFIER', params: { type: 'GRAVITY', gravity_y: -0.5, duration_ms: 500 } }
     ]
   });
@@ -109,8 +106,6 @@ test('ChoreographyRunner.executeVerb dispatches PROP_BEHAVIOR, TWEEN_PROP, RAGDO
   assert.equal(captured.tweenProp[0].to_x, 480);
   assert.equal(captured.ragdollState.length, 1);
   assert.equal(captured.ragdollState[0].state, 'PETRIFY_STONE');
-  assert.equal(captured.arenaHazard.length, 1);
-  assert.equal(captured.arenaHazard[0].hazard, 'ENCAGE_PLAYER');
   assert.equal(runner.worldModifiers.gravityActive, true);
   assert.equal(runner.worldModifiers.gravity.y, -0.5);
 

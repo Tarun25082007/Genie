@@ -22,9 +22,7 @@ import {
   registerPropTween,
   stepPropTweens,
   applyRagdollStateVerb,
-  registerArenaHazard,
-  stepArenaHazards,
-  renderArenaHazards
+  stepProjectiles
 } from '../engine/compositionalVerbs';
 
 const { Engine, World, Bodies, Body, Composite, Constraint, Mouse, MouseConstraint, Events } = Matter;
@@ -55,7 +53,6 @@ export default function GameCanvas({
   const activeConstraintsRef = useRef([]);
   const propBehaviorsRef = useRef([]);
   const propTweensRef = useRef([]);
-  const arenaHazardsRef = useRef([]);
   const lastSpawnedPropsRef = useRef([]);
   const animFrameRef = useRef(null);
   const mouseRef = useRef(null);
@@ -124,10 +121,9 @@ export default function GameCanvas({
     activeConstraintsRef.current.forEach((c) => World.remove(engine.world, c));
     activeConstraintsRef.current = [];
 
-    // Clear active compositional behaviors, tweens, and timed hazards
+    // Clear active compositional behaviors and tweens
     propBehaviorsRef.current = [];
     propTweensRef.current = [];
-    arenaHazardsRef.current = [];
     lastSpawnedPropsRef.current = [];
 
     // Remove ceiling spikes if created
@@ -423,19 +419,6 @@ export default function GameCanvas({
         applyRagdollStateVerb(ragdollRef.current, params, cellularGridRef.current, audioSynth, isHarmless);
       },
 
-      // 6e. ARENA_HAZARD (Compositional environmental transformation)
-      onArenaHazard: (params) => {
-        const isHarmless = choreographyRunner.currentScenario?.survived === true;
-        registerArenaHazard(arenaHazardsRef.current, params, {
-          engine: engineRef.current,
-          ragdoll: ragdollRef.current,
-          props: propsRef.current,
-          cellular: cellularGridRef.current,
-          isHarmless,
-          audioSynth
-        });
-      },
-
       // 7. Dialogue & Taunt
       onDialogueUpdate: (dialogue) => {
         if (onDialogueUpdateRef.current) onDialogueUpdateRef.current(dialogue);
@@ -481,7 +464,6 @@ export default function GameCanvas({
       activeConstraintsRef.current = [];
       propBehaviorsRef.current = [];
       propTweensRef.current = [];
-      arenaHazardsRef.current = [];
       lastSpawnedPropsRef.current = [];
       ceilingSpikesRef.current = null;
       floorRef.current = null;
@@ -693,7 +675,7 @@ export default function GameCanvas({
               )
             );
 
-            // Terraria Ground Impact Detection (Shockwave + Food/Spark Debris Explosion)
+            // Generic Ground Impact Detection (Shockwave + Debris)
             if (!mods.deleteFloor && b.position.y + halfH >= 496 && b.velocity.y > 4.5 && !b.hasImpactedFloor) {
               b.hasImpactedFloor = true;
               const intensity = Math.min(2.5, (b.mass || 100) / 110);
@@ -704,50 +686,11 @@ export default function GameCanvas({
                 intensity
               );
               vfxSystem.triggerHitStop(2);
-
-              const pKey = String(propLabel || '').toUpperCase();
-              if (pKey.includes('PIANO')) {
-                audioSynth.playPianoCrash();
-              } else if (pKey.includes('BELL')) {
-                audioSynth.playBellGong();
-              } else if (pKey.includes('CAR')) {
-                audioSynth.playCarCrash();
-              } else if (pKey.includes('SANDWICH')) {
-                audioSynth.playSplat();
-              } else if (pKey.includes('DEER')) {
-                audioSynth.playStampede();
-              } else if (pKey.includes('SAFE')) {
-                audioSynth.playSafeImpact();
-              } else {
-                audioSynth.playThud(Math.min(1.0, intensity * 0.45));
-              }
-            }
-
-            if (b.customData?.buoyant) {
-              Body.applyForce(b, b.position, {
-                x: Math.sin(currentTime * 0.003) * 0.0004 * (b.mass || 1),
-                y: gy !== 0 ? -gy * 0.00125 * (b.mass || 1) : 0
-              });
-            } else if (b.customData?.flutter) {
-              Body.applyForce(b, b.position, {
-                x: Math.sin(currentTime * 0.008 + b.position.y * 0.05) * 0.0005 * (b.mass || 1),
-                y: gy !== 0 ? -gy * 0.00065 * (b.mass || 1) : 0
-              });
-            } else if (b.customData?.charge) {
-              const targetX = ragdoll?.parts?.torso?.position?.x ?? ragdoll?.parts?.head?.position?.x ?? 480;
-              const dirX = b.position.x > targetX + 12
-                ? -1
-                : b.position.x < targetX - 12
-                  ? 1
-                  : (b.velocity.x >= 0 ? 1 : -1);
-              Body.applyForce(b, b.position, {
-                x: dirX * 0.012 * (b.mass || 1),
-                y: 0
-              });
+              audioSynth.playThud(Math.min(1.0, intensity * 0.45));
             }
           });
 
-          // Step compositional prop behaviors, keyframe tweens & timed arena hazards
+          // Step compositional prop behaviors, keyframe tweens & temporary projectiles
           stepPropBehaviors(
             propBehaviorsRef.current,
             { engine, ragdoll, props: propsRef.current, cellular, isHarmless, audioSynth },
@@ -758,11 +701,7 @@ export default function GameCanvas({
             { engine, props: propsRef.current },
             FIXED_STEP_MS
           );
-          stepArenaHazards(
-            arenaHazardsRef.current,
-            { engine, ragdoll, props: propsRef.current, cellular, isHarmless, audioSynth },
-            FIXED_STEP_MS
-          );
+          stepProjectiles(propsRef.current, engine, FIXED_STEP_MS);
 
           // Update Ragdoll Stress Severing, Stumps & Posture (with overhead danger tracking)
           if (ragdoll) {
@@ -1081,9 +1020,6 @@ export default function GameCanvas({
       if (ragdoll) {
         ragdoll.render(mCtx, currentTime);
       }
-
-      // Render Active Arena Hazards (e.g., Laser Sweep beams)
-      renderArenaHazards(mCtx, arenaHazardsRef.current);
 
       // Render Terraria & Stardew Valley Layer (Debris, Shockwaves, Emotes, Combat Text, Dust Motes)
       vfxSystem.render(mCtx);

@@ -1,6 +1,5 @@
 // Choreography timeline budget caps, non-lethal safety guards, custom_prop sanitizer, and schema validators
 import { normalizeSpriteDeformation, buildSecondAnimationFrame } from '../../engine/proceduralProps.js';
-import { sanitizeVisualSpec } from '../../engine/parametricSpriteEngine.js';
 import { parseJsonResponse } from './httpUtils.js';
 import {
   OUTCOME_MODES,
@@ -41,7 +40,6 @@ export function clampDialogueText(value, maxLen = MAX_DIALOGUE_TEXT_LENGTH) {
  */
 export function enforceNonLethalTimeline(rawTimeline = []) {
   const safeParticleMap = { BLOOD: 'SPARK', ACID: 'WATER', LAVA: 'GOLD' };
-  const safeHazardMap = { FLOOD_LAVA: 'FLOOD_GOLD', FLOOD_ACID: 'FLOOD_WATER', ACID_RAIN: 'FLOOD_WATER' };
   const filtered = [];
   for (const step of rawTimeline) {
     if (step.verb === 'DESTROY_JOINT') {
@@ -88,19 +86,6 @@ export function enforceNonLethalTimeline(rawTimeline = []) {
         ...step,
         params: {
           ...(step.params || {}),
-          nonLethal: true
-        }
-      });
-      continue;
-    }
-    if (step.verb === 'ARENA_HAZARD') {
-      const rawHazard = String(step.params?.hazard || step.params?.type || '').toUpperCase();
-      const mappedHazard = safeHazardMap[rawHazard] || rawHazard;
-      filtered.push({
-        ...step,
-        params: {
-          ...(step.params || {}),
-          hazard: mappedHazard,
           nonLethal: true
         }
       });
@@ -297,42 +282,20 @@ export function validateAndRepairChoreography(rawTimeline = [], options = {}) {
   return timeline.sort((a, b) => (Number(a.time_ms) || 0) - (Number(b.time_ms) || 0));
 }
 
-function hasExplicitVisualSpec(rawSpec) {
-  if (!rawSpec || typeof rawSpec !== 'object') return false;
-  return Boolean(rawSpec.archetype || (Array.isArray(rawSpec.draw_ops) && rawSpec.draw_ops.length > 0));
-}
-
 function hasRenderableCustomProp(cp) {
   if (!cp || typeof cp !== 'object') return false;
-  return Boolean((Array.isArray(cp.matrix) && cp.matrix.length > 0) || hasExplicitVisualSpec(cp.visual_spec));
+  return Array.isArray(cp.matrix) && cp.matrix.length > 0;
 }
 
 function sanitizeCustomPropDef(cp, survived) {
   if (!cp || typeof cp !== 'object') return null;
-  const hasMatrixInput = Array.isArray(cp.matrix) && cp.matrix.length > 0;
-  const explicitSpec = hasExplicitVisualSpec(cp.visual_spec);
-  if (!hasMatrixInput && !explicitSpec) return null;
+  if (!Array.isArray(cp.matrix) || cp.matrix.length === 0) return null;
 
   const rawScale = typeof cp.scale === 'number' ? Math.max(1.5, Math.min(6, cp.scale)) : 4.0;
   const rawMass = typeof cp.mass === 'number' ? Math.max(1, Math.min(999, cp.mass)) : (survived ? 45 : 380);
   const rawAnim = cp.anim_style ?? cp.deformation ?? cp.sprite_anim;
   const isExplicitNone = typeof rawAnim === 'string' && /^(NONE|STATIC)$/i.test(rawAnim.trim());
   const sanitizedAnimStyle = isExplicitNone ? 'NONE' : normalizeSpriteDeformation(rawAnim);
-  const sanitizedVisualSpec = sanitizeVisualSpec(cp.visual_spec, cp.name || '');
-
-  if (!hasMatrixInput) {
-    if (!sanitizedVisualSpec) return null;
-    return {
-      name: String(cp.name || 'CUSTOM_PROP').toUpperCase(),
-      width: 16,
-      height: 16,
-      scale: rawScale,
-      mass: rawMass,
-      restitution: typeof cp.restitution === 'number' ? Math.max(0, Math.min(0.95, cp.restitution)) : 0.2,
-      ...(sanitizedAnimStyle ? { anim_style: sanitizedAnimStyle } : {}),
-      visual_spec: sanitizedVisualSpec
-    };
-  }
 
   const palette = { '.': null };
   if (cp.palette && typeof cp.palette === 'object') {
@@ -353,21 +316,7 @@ function sanitizeCustomPropDef(cp, survived) {
 
   const allowedChars = new Set(Object.keys(palette));
   const hasVisibleColor = Object.values(palette).some((v) => v !== null);
-  if (!hasVisibleColor) {
-    if (explicitSpec && sanitizedVisualSpec) {
-      return {
-        name: String(cp.name || 'CUSTOM_PROP').toUpperCase(),
-        width: 16,
-        height: 16,
-        scale: rawScale,
-        mass: rawMass,
-        restitution: typeof cp.restitution === 'number' ? Math.max(0, Math.min(0.95, cp.restitution)) : 0.2,
-        ...(sanitizedAnimStyle ? { anim_style: sanitizedAnimStyle } : {}),
-        visual_spec: sanitizedVisualSpec
-      };
-    }
-    return null;
-  }
+  if (!hasVisibleColor) return null;
 
   const sanitizeMatrixRows = (rawRows) => {
     const rows = rawRows.slice(0, 16).map((row) => {
@@ -386,21 +335,7 @@ function sanitizeCustomPropDef(cp, survived) {
     (acc, row) => acc + Array.from(row).filter((ch) => ch !== '.').length,
     0
   );
-  if (visiblePixelCount < 4) {
-    if (explicitSpec && sanitizedVisualSpec) {
-      return {
-        name: String(cp.name || 'CUSTOM_PROP').toUpperCase(),
-        width: 16,
-        height: 16,
-        scale: rawScale,
-        mass: rawMass,
-        restitution: typeof cp.restitution === 'number' ? Math.max(0, Math.min(0.95, cp.restitution)) : 0.2,
-        ...(sanitizedAnimStyle ? { anim_style: sanitizedAnimStyle } : {}),
-        visual_spec: sanitizedVisualSpec
-      };
-    }
-    return null;
-  }
+  if (visiblePixelCount < 4) return null;
 
   const fixedMatrixFrame2 = Array.isArray(cp.matrix_frame2) && cp.matrix_frame2.length > 0
     ? sanitizeMatrixRows(cp.matrix_frame2)
@@ -418,7 +353,6 @@ function sanitizeCustomPropDef(cp, survived) {
     mass: rawMass,
     restitution: typeof cp.restitution === 'number' ? Math.max(0, Math.min(0.95, cp.restitution)) : 0.2,
     ...(sanitizedAnimStyle ? { anim_style: sanitizedAnimStyle } : {}),
-    ...(sanitizedVisualSpec ? { visual_spec: sanitizedVisualSpec } : {}),
     palette,
     matrix: fixedMatrix,
     ...(resolvedMatrixFrame2 ? { matrix_frame2: resolvedMatrixFrame2 } : {})
@@ -488,12 +422,10 @@ export function sanitizeDirectorSchema(rawText, originalWish) {
 
   const missingCustomProp = timeline.some((step) => {
     if (step.verb !== 'SPAWN_OBJECT') return false;
-    const rawProp = String(step.params?.prop_type || step.params?.type || 'CUSTOM_PROP').toUpperCase();
-    if (rawProp.startsWith('TETRIS_')) return false;
     return !hasRenderableCustomProp(customProp) && !hasRenderableCustomProp(step.params?.custom_prop);
   });
   if (missingCustomProp) {
-    throw new Error('LLM Director used SPAWN_OBJECT without a valid 16x16 custom_prop matrix/palette or visual_spec.');
+    throw new Error('LLM Director used SPAWN_OBJECT without a valid 16x16 custom_prop matrix/palette.');
   }
 
   const aftermathLine = clampDialogueText(

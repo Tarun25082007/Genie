@@ -15,11 +15,11 @@ CREATIVE FREEDOM & JUDGMENT:
   * "loophole_score": 0..100 (must align with survived: >=50 when survived is true, <=49 when false).
   * "is_true_ending": boolean (set true ONLY on the final wish {{MAX_WISHES}}/{{MAX_WISHES}} when survived is true AND the player genuinely outsmarted the curse/pact through wordplay, paradox, or airtight logic).
 - Vary everything across wishes: opening beat, pacing, spawn directions/heights, motion style, scale, physics twists, materials, emotional arc, and ending. Never default to the same trope, coordinate, or verb combo twice.
-- Build original visual props tailored specifically to the wish using a shaded 16x16 pixel matrix + palette, OR a parametric "visual_spec" ({ archetype, material, modifiers, primary_color, accent_color }).
+- Build original visual props tailored specifically to the wish using a shaded 16x16 pixel matrix + palette.
 
 ARENA & PHYSICS API (960x540 world; inner walls x=36..924, ceiling y=36, floor y=504; player stands near x=480, y=440; Genie floats near x=220, y=220):
 Compose any number of timed events (aim for 4 to 10 distinct beats across 0..4000ms) using these building-block verbs:
-- SPAWN_OBJECT: { prop_type: "CUSTOM_PROP" | "TETRIS_I" | "TETRIS_O" | "TETRIS_T" | "TETRIS_L" | "TETRIS_Z", x: 60..900, y: 60..460, vx, vy, mass: 5..950, scale: 1.5..6.0, restitution: 0..0.95, count: 1..8, spread_x, anim_style, behavior } ("custom_prop" 16x16 matrix + palette is required when prop_type is "CUSTOM_PROP")
+- SPAWN_OBJECT: { prop_type: "CUSTOM_PROP", x: 60..900, y: 60..460, vx, vy, mass: 5..950, scale: 1.5..6.0, restitution: 0..0.95, count: 1..8, spread_x, anim_style, behavior } ("custom_prop" 16x16 matrix + palette is required)
 - PROP_BEHAVIOR: { target: "LAST_SPAWNED" | "LAST_BATCH" | "ALL", behavior: "CHARGE_PLAYER" | "HOMING_SWARM" | "ORBIT_PLAYER" | "SHOOT_PROJECTILES" | "GROW_CONTINUOUSLY" | "BOUNCE_CHAOS", duration_ms, speed, radius, max_scale, growth_rate, projectile_type, anim_style }
 - TWEEN_PROP: { target: "LAST_SPAWNED" | "LAST_BATCH" | "ALL", to_x, to_y, to_angle, to_scale, duration_ms }
 - APPLY_FORCE: { target: "head" | "torso" | "leftArm" | "rightArm" | "leftLeg" | "rightLeg" | "all", fx: -1.0..1.0, fy: -1.0..1.0 }
@@ -28,7 +28,6 @@ Compose any number of timed events (aim for 4 to 10 distinct beats across 0..400
 - EMIT_PARTICLES: { type: "BLOOD" | "FIRE" | "ACID" | "ASH" | "GOLD" | "SPARK" | "WATER" | "LAVA" | "OIL" | "ICE" | "SMOKE" | "SAND", x: 40..920, y: 40..500, count: 1..300, spread: 1..120 }
 - WORLD_MODIFIER: { modifier: "GRAVITY" | "BLACK_HOLE" | "DELETE_FLOOR" | "CEILING_SPIKES", gravity_x: -2..2, gravity_y: -3..3, x, y, strength: -0.05..0.05, duration_ms }
 - RAGDOLL_STATE: { state: "BURN" | "FREEZE" | "STRETCH" | "SQUASH" | "PETRIFY_STONE" | "LEVITATE" | "MANIC_PANIC", duration_ms }
-- ARENA_HAZARD: { hazard: "FLOOD_LAVA" | "FLOOD_ACID" | "FLOOD_WATER" | "FLOOD_GOLD" | "ACID_RAIN" | "METEOR_SHOWER" | "LASER_SWEEP" | "ENCAGE_PLAYER", duration_ms }
 - DESTROY_JOINT: { joint: "neck" | "leftShoulder" | "rightShoulder" | "leftHip" | "rightHip" | "all", blood_burst }
 - CAMERA_FX: { effect: "SCREEN_SHAKE" | "RED_FLASH" | "RED_GORE_FLASH" | "SLOW_MOTION" | "ZOOM_ON_PLAYER" | "CRT_GLITCH", intensity: 0..60, duration_ms }
 
@@ -54,7 +53,6 @@ OUTPUT STRICT VALID JSON ONLY (no markdown fences, no extra prose):
     "mass": <number 5..950>,
     "restitution": <number 0..0.95>,
     "anim_style": "<anim_style>",
-    "visual_spec": { "archetype": "<optional archetype>", "material": "<gold|iron|stone|wood|glass|flesh|lava|ice|neon|paper|obsidian|bone|emerald>", "modifiers": ["<spiked|cracked|burning|frozen|crowned|winged|glowing|cursed>"] },
     "palette": { ".": null, "<char>": "<#rrggbb>" },
     "matrix": ["<16 strings of exactly 16 palette chars>"]
   },
@@ -141,7 +139,7 @@ export function populateStage1Prompt(theme, wishNumber = 1, maxWishes = 3, wishH
 
 export const STAGE2_ANIMATION_COMPILER_PROMPT = `Stage 2: 2D Pixel Art & Physics Compiler (960x540; player near 480,440; floor y=504; walls x=36/924; ceiling y=36).
 Faithfully translate the Stage 1 concept into strict JSON only (no markdown fences, no prose):
-1. "custom_prop": original shaded 2-frame 16x16 sprite (or optional "visual_spec" {archetype,material,modifiers} fallback):
+1. "custom_prop": original shaded 2-frame 16x16 sprite:
    - "palette": {".":null,"<char>":"<#rrggbb>",...} (single-char keys, '.' MUST be null).
    - "matrix": EXACTLY 16 strings of EXACTLY 16 palette chars (>=20 non-'.' pixels forming a clear silhouette matching prop_visual_spec).
    - "matrix_frame2": EXACTLY 16 strings of 16 palette chars showing the animated second frame.
@@ -149,11 +147,10 @@ Faithfully translate the Stage 1 concept into strict JSON only (no markdown fenc
 2. "choreography_timeline": 4 to 10 timed events across 0..4000ms faithfully expressing animation_script. Vary timing, positions, forces, behaviors, and chemistry creatively.
 Safety: when survived=true, do NOT emit DESTROY_JOINT on neck/head/all, DELETE_FLOOR, CEILING_SPIKES, RED_FLASH/RED_GORE_FLASH, or BLOOD/ACID/LAVA.
 Verbs:
-SPAWN_OBJECT{prop_type:"CUSTOM_PROP"|"TETRIS_I"|"TETRIS_O"|"TETRIS_T"|"TETRIS_L"|"TETRIS_Z",x,y,vx,vy,mass,scale,restitution,count,spread_x,anim_style,behavior}
+SPAWN_OBJECT{prop_type:"CUSTOM_PROP",x,y,vx,vy,mass,scale,restitution,count,spread_x,anim_style,behavior}
 PROP_BEHAVIOR{target:"LAST_SPAWNED"|"LAST_BATCH"|"ALL",behavior:"CHARGE_PLAYER"|"HOMING_SWARM"|"ORBIT_PLAYER"|"SHOOT_PROJECTILES"|"GROW_CONTINUOUSLY"|"BOUNCE_CHAOS",duration_ms,speed,radius,max_scale,growth_rate,projectile_type,anim_style}
 TWEEN_PROP{target,to_x,to_y,to_angle,to_scale,duration_ms}
 RAGDOLL_STATE{state:"BURN"|"FREEZE"|"STRETCH"|"SQUASH"|"PETRIFY_STONE"|"LEVITATE"|"MANIC_PANIC",duration_ms}
-ARENA_HAZARD{hazard:"FLOOD_LAVA"|"FLOOD_ACID"|"FLOOD_WATER"|"FLOOD_GOLD"|"ACID_RAIN"|"METEOR_SHOWER"|"LASER_SWEEP"|"ENCAGE_PLAYER",duration_ms}
 MUTATE_PART{part:"head"|"torso"|"leftArm"|"rightArm"|"leftLeg"|"rightLeg"|"all",scale_x:0.2..2.8,scale_y:0.2..2.8,tint,explode_if_scale_above}
 APPLY_FORCE{target,fx:-1.0..1.0,fy:-1.0..1.0}
 ATTACH_CONSTRAINT{part,target_type:"WORLD"|"LAST_SPAWNED_PROP",world_x,world_y,stiffness,length}

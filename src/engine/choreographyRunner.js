@@ -1,4 +1,4 @@
-// Millisecond Choreography Runner Executing the 12 Atomic & Dynamic Verbs + Stage Sequencer
+// Millisecond Choreography Runner Executing the 11 Atomic & Dynamic Verbs + Stage Sequencer
 import { audioSynth } from './audioSynth.js';
 import { setRandomSeed, deriveSeed } from '../utils/prng.js';
 
@@ -45,7 +45,6 @@ export class ChoreographyRunner {
       onPropBehavior: null,
       onTweenProp: null,
       onRagdollState: null,
-      onArenaHazard: null,
       onDialogueUpdate: null,
       onWishCompleted: null
     };
@@ -255,14 +254,6 @@ export class ChoreographyRunner {
         // state: 'BURN' | 'FREEZE' | 'STRETCH' | 'SQUASH' | 'PETRIFY_STONE' | 'LEVITATE' | 'MANIC_PANIC'
         if (this.handlers.onRagdollState) {
           this.handlers.onRagdollState(params);
-        }
-        break;
-
-      case 'ARENA_HAZARD':
-        // Dynamic environmental transformations beyond just dropping the floor
-        // hazard: 'FLOOD_LAVA' | 'FLOOD_ACID' | 'FLOOD_WATER' | 'FLOOD_GOLD' | 'ACID_RAIN' | 'METEOR_SHOWER' | 'LASER_SWEEP' | 'ENCAGE_PLAYER'
-        if (this.handlers.onArenaHazard) {
-          this.handlers.onArenaHazard(params);
         }
         break;
 

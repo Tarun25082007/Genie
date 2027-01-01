@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import Matter from 'matter-js';
 import { CellularAutomataEngine, CELL_TYPES } from '../src/engine/cellularAutomata.js';
 import { PlayerRagdoll } from '../src/engine/ragdoll.js';
-import { createTetrisBody } from '../src/engine/proceduralProps.js';
 import { choreographyRunner } from '../src/engine/choreographyRunner.js';
 import { setRandomSeed } from '../src/utils/prng.js';
 
@@ -75,10 +74,13 @@ test('Rotated narrow body OBB & circle bodies & compound Tetris do not inflate s
   // Corner at (+28, +28) has dist = sqrt(28^2+28^2) = 39.6 > 30
   assert.equal(ca.solidMask[ca.getIndex(Math.floor((480 + 28) / 3), Math.floor((270 + 28) / 3))], 0);
 
-  // 3. Compound TETRIS_L concave gap must stay empty (0)
-  const tetrisL = createTetrisBody('TETRIS_L', 400, 200, 30);
-  ca.syncMatterBodies([tetrisL]);
-  // In TETRIS_L, tiles are [2,0],[0,1],[1,1],[2,1]. Corner at (400, 200) is an empty concave gap
+  // 3. Generic compound L-shape concave gap must stay empty (0)
+  const tileSize = 30;
+  const cells = [[2, 0], [0, 1], [1, 1], [2, 1]];
+  const parts = cells.map(([cx, cy]) => Bodies.rectangle(400 + cx * tileSize, 200 + cy * tileSize, tileSize, tileSize));
+  const compoundL = Body.create({ parts });
+  ca.syncMatterBodies([compoundL]);
+  // Corner at (400, 200) is an empty concave gap
   assert.equal(ca.solidMask[ca.getIndex(Math.floor(400 / 3), Math.floor(200 / 3))], 0);
 });
 

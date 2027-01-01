@@ -27,7 +27,7 @@ function makeTestCustomProp(name = 'TEST_PROP', animStyle = 'PULSE_GLOW') {
   };
 }
 
-test('SYSTEM_PROMPT_TEMPLATE is open-ended without hardcoded tropes while teaching all 12 verbs & sprite deformations', () => {
+test('SYSTEM_PROMPT_TEMPLATE is open-ended without hardcoded tropes while teaching all 11 pure verbs & sprite deformations', () => {
   assert.equal(/HARMLESS USELESS TROLL/i.test(SYSTEM_PROMPT_TEMPLATE), false);
   assert.equal(/become Pele|million bucks|1kg of gold|titanium boxes/i.test(SYSTEM_PROMPT_TEMPLATE), false);
   assert.equal(/0\.25x|x:\s*80|gravity_y":\s*-0\.45/i.test(SYSTEM_PROMPT_TEMPLATE), false);
@@ -36,7 +36,7 @@ test('SYSTEM_PROMPT_TEMPLATE is open-ended without hardcoded tropes while teachi
   assert.match(SYSTEM_PROMPT_TEMPLATE, /PROP_BEHAVIOR/);
   assert.match(SYSTEM_PROMPT_TEMPLATE, /TWEEN_PROP/);
   assert.match(SYSTEM_PROMPT_TEMPLATE, /RAGDOLL_STATE/);
-  assert.match(SYSTEM_PROMPT_TEMPLATE, /ARENA_HAZARD/);
+  assert.equal(/ARENA_HAZARD|TETRIS_|visual_spec/i.test(SYSTEM_PROMPT_TEMPLATE), false);
   assert.match(SYSTEM_PROMPT_TEMPLATE, /WALK_BOUNCE/);
   assert.match(SYSTEM_PROMPT_TEMPLATE, /CHOMP/);
   assert.match(SYSTEM_PROMPT_TEMPLATE, /FLAP_WINGS/);
@@ -52,14 +52,13 @@ test('sanitizeDirectorSchema preserves compositional verbs and sets nonLethal gu
     survived: true,
     loophole_score: 71,
     genie_taunt: 'Orbiting gilded drones & stone paralysis!',
-    loophole_explanation: 'Survived petrified inside a titanium cage.',
+    loophole_explanation: 'Survived petrified inside a titanium vault.',
     custom_prop: makeTestCustomProp('TITANIUM_VAULT', 'PULSE_GLOW'),
     choreography_timeline: [
       { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 300, y: 120 } },
       { time_ms: 150, verb: 'PROP_BEHAVIOR', params: { target: 'LAST_SPAWNED', behavior: 'ORBIT_PLAYER', radius: 100 } },
       { time_ms: 200, verb: 'TWEEN_PROP', params: { target: 'LAST_SPAWNED', to_x: 480, to_y: 260, duration_ms: 800 } },
-      { time_ms: 250, verb: 'RAGDOLL_STATE', params: { state: 'PETRIFY_STONE' } },
-      { time_ms: 300, verb: 'ARENA_HAZARD', params: { hazard: 'ENCAGE_PLAYER' } }
+      { time_ms: 250, verb: 'RAGDOLL_STATE', params: { state: 'PETRIFY_STONE' } }
     ]
   });
 
@@ -67,10 +66,9 @@ test('sanitizeDirectorSchema preserves compositional verbs and sets nonLethal gu
   assert.equal(result.survived, true);
   assert.deepEqual(
     result.choreography_timeline.map((s) => s.verb),
-    ['SPAWN_OBJECT', 'PROP_BEHAVIOR', 'TWEEN_PROP', 'RAGDOLL_STATE', 'ARENA_HAZARD']
+    ['SPAWN_OBJECT', 'PROP_BEHAVIOR', 'TWEEN_PROP', 'RAGDOLL_STATE']
   );
   assert.equal(result.choreography_timeline[3].params.nonLethal, true);
-  assert.equal(result.choreography_timeline[4].params.nonLethal, true);
 });
 
 test('sanitizeDirectorSchema strips instant-kill neck/head/all joints on survived:true while preserving APPLY_FORCE, WORLD_MODIFIER, and MUTATE_PART', () => {
@@ -178,17 +176,19 @@ test('sanitizeDirectorSchema keeps valid LLM timeline and throws loudly on missi
     /custom_prop/i
   );
 
-  // Tetris compound bodies do NOT require custom_prop
-  const tetrisOk = sanitizeDirectorSchema(
-    JSON.stringify({
-      survived: false,
-      loophole_score: 15,
-      genie_taunt: 'Geometric geometry blocks!',
-      choreography_timeline: [{ time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'TETRIS_L', x: 200, y: 200 } }]
-    }),
-    'I want to pass my exams'
+  // All SPAWN_OBJECT verbs require a valid runtime 16x16 custom_prop matrix (even legacy TETRIS_* names)
+  assert.throws(
+    () => sanitizeDirectorSchema(
+      JSON.stringify({
+        survived: false,
+        loophole_score: 15,
+        genie_taunt: 'Geometric geometry blocks!',
+        choreography_timeline: [{ time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'TETRIS_L', x: 200, y: 200 } }]
+      }),
+      'I want to pass my exams'
+    ),
+    /custom_prop/i
   );
-  assert.equal(tetrisOk.choreography_timeline[0].params.prop_type, 'TETRIS_L');
 });
 
 test('sanitizeDirectorSchema extracts embedded JSON and sanitizes unknown matrix characters', () => {
@@ -488,8 +488,7 @@ test('Dual-stage ollama_weak runs Stage 1 (think=false) -> Stage 2 (think=false)
               { time_ms: 250, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 80, y: 410, vx: 7, vy: -2 } },
               { time_ms: 600, verb: 'PROP_BEHAVIOR', params: { target: 'LAST_SPAWNED', behavior: 'ORBIT_PLAYER', radius: 95, duration_ms: 2000 } },
               { time_ms: 1200, verb: 'MUTATE_PART', params: { part: 'all', scale_x: 0.25, scale_y: 0.25 } },
-              { time_ms: 1900, verb: 'WORLD_MODIFIER', params: { modifier: 'GRAVITY', gravity_y: -0.4, duration_ms: 1100 } },
-              { time_ms: 2600, verb: 'ARENA_HAZARD', params: { hazard: 'ENCAGE_PLAYER' } }
+              { time_ms: 1900, verb: 'WORLD_MODIFIER', params: { modifier: 'GRAVITY', gravity_y: -0.4, duration_ms: 1100 } }
             ]
           })
         }),
@@ -535,7 +534,7 @@ test('Dual-stage ollama_weak runs Stage 1 (think=false) -> Stage 2 (think=false)
     assert.equal(run1.custom_prop.anim_style, 'FLAP_WINGS');
     assert.equal(run1.custom_prop.matrix[0], rowA);
     assert.equal(run1.custom_prop.matrix_frame2[0], rowB);
-    assert.equal(run1.choreography_timeline.length, 6);
+    assert.equal(run1.choreography_timeline.length, 5);
     assert.equal(run2.from_cache, undefined);
   } finally {
     globalThis.fetch = originalFetch;
@@ -867,7 +866,8 @@ test('interpretWishWithDirector aborts cleanly on caller signal, URL-encodes Gem
       loophole_score: 10,
       genie_taunt: 'Harmless despite low score',
       loophole_explanation: 'Survived.',
-      choreography_timeline: [{ time_ms: 0, verb: 'SPAWN_OBJECT', params: { prop_type: 'TETRIS_O', x: 100, y: 400 } }]
+      custom_prop: makeTestCustomProp('TINY_PEBBLE', 'PULSE_GLOW'),
+      choreography_timeline: [{ time_ms: 0, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 100, y: 400 } }]
     }, 'I want a tiny pebble politely');
     assert.equal(contradictoryAlive.survived, true);
     assert.ok(contradictoryAlive.loophole_score >= 50);
@@ -965,7 +965,7 @@ test('interpretWishWithDirector aborts cleanly on caller signal, URL-encodes Gem
   }
 });
 
-test('Regression: invisible custom_prop matrices (<4 visible pixels) are rejected and survived:true remaps lethal ARENA_HAZARDs', () => {
+test('Regression: invisible custom_prop matrices (<4 visible pixels) and removed ARENA_HAZARD verbs are rejected', () => {
   // 1. Invisible custom_prop (<4 non-dot pixels) is rejected
   const blankPropJson = JSON.stringify({
     survived: false,
@@ -986,23 +986,20 @@ test('Regression: invisible custom_prop matrices (<4 visible pixels) are rejecte
     /without a valid 16x16 custom_prop/i
   );
 
-  // 2. survived:true remaps FLOOD_LAVA, FLOOD_ACID, and ACID_RAIN to safe hazards
-  const survivedHazardsJson = JSON.stringify({
+  // 2. Removed hardcoded ARENA_HAZARD verbs are rejected
+  const removedHazardsJson = JSON.stringify({
     survived: true,
     loophole_score: 72,
     genie_taunt: 'Soaked in gold and water!',
-    loophole_explanation: 'Non-lethal hazard.',
+    loophole_explanation: 'Removed template hazard.',
     choreography_timeline: [
-      { time_ms: 100, verb: 'ARENA_HAZARD', params: { hazard: 'FLOOD_LAVA', duration_ms: 1500 } },
-      { time_ms: 300, verb: 'ARENA_HAZARD', params: { hazard: 'FLOOD_ACID', duration_ms: 1500 } },
-      { time_ms: 500, verb: 'ARENA_HAZARD', params: { hazard: 'ACID_RAIN', duration_ms: 1500 } }
+      { time_ms: 100, verb: 'ARENA_HAZARD', params: { hazard: 'FLOOD_LAVA', duration_ms: 1500 } }
     ]
   });
-  const sanitized = sanitizeDirectorSchema(survivedHazardsJson, 'I want a pool');
-  assert.equal(sanitized.choreography_timeline[0].params.hazard, 'FLOOD_GOLD');
-  assert.equal(sanitized.choreography_timeline[1].params.hazard, 'FLOOD_WATER');
-  assert.equal(sanitized.choreography_timeline[2].params.hazard, 'FLOOD_WATER');
-  assert.equal(sanitized.choreography_timeline[0].params.nonLethal, true);
+  assert.throws(
+    () => sanitizeDirectorSchema(removedHazardsJson, 'I want a pool'),
+    /empty or invalid choreography_timeline/i
+  );
 });
 
 test('Regression: Groq retries without response_format and uses 4096 max_tokens for reasoning models on json_validate_failed', async () => {
@@ -1538,25 +1535,26 @@ test('formatWishHistoryBlock and director inject run memory on Wish 2+ only', as
   }
 });
 
-test('Regression: stage2Provider routes Ollama hybrid, parametric visual_spec works without matrix, wish text clamps to 280, and tester validates empty-model Stage 2 & hung bodies', async () => {
-  // 1. Parametric-only custom_prop.visual_spec is accepted without matrix
-  const parametric = sanitizeDirectorSchema({
-    survived: true,
-    loophole_score: 74,
-    genie_taunt: 'A shining bar!',
-    loophole_explanation: 'Heavy bullion.',
-    custom_prop: {
-      name: 'PARAMETRIC_BAR',
-      scale: 3.5,
-      mass: 90,
-      visual_spec: { archetype: 'gold_bar', material: 'gold', modifiers: ['glowing'] }
-    },
-    choreography_timeline: [
-      { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 480, y: 120 } }
-    ]
-  }, 'I want gold');
-  assert.equal(parametric.custom_prop.visual_spec.archetype, 'gold_bar');
-  assert.equal(parametric.custom_prop.matrix, undefined);
+test('Regression: stage2Provider routes Ollama hybrid, matrix-less visual_spec is rejected, wish text clamps to 280, and tester validates empty-model Stage 2 & hung bodies', async () => {
+  // 1. Matrix-less parametric visual_spec is rejected on the pure branch
+  assert.throws(
+    () => sanitizeDirectorSchema({
+      survived: true,
+      loophole_score: 74,
+      genie_taunt: 'A shining bar!',
+      loophole_explanation: 'Heavy bullion.',
+      custom_prop: {
+        name: 'PARAMETRIC_BAR',
+        scale: 3.5,
+        mass: 90,
+        visual_spec: { archetype: 'gold_bar', material: 'gold', modifiers: ['glowing'] }
+      },
+      choreography_timeline: [
+        { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 480, y: 120 } }
+      ]
+    }, 'I want gold'),
+    /without a valid 16x16 custom_prop/i
+  );
 
   // 2. stage2Provider:'groq' triggers hybrid_groq even without legacy ollamaStage2Mode
   const originalFetch = globalThis.fetch;

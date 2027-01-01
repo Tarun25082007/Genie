@@ -261,7 +261,7 @@ test('createPropFromVerb sanitizes malformed numbers, staggers multi-count spawn
   assert.ok(sanitized.customData.scale >= 0.4);
 
   // Multi-count near floor should stagger upward rather than overlapping at same y
-  const swarm = createPropFromVerb({ prop_type: 'GOLD_BAR', x: 480, y: 420, count: 4 });
+  const swarm = createPropFromVerb({ prop_type: 'CUSTOM_PROP', shape: 'rect', x: 480, y: 420, count: 4 });
   assert.equal(swarm.length, 4);
   const ys = new Set(swarm.map((b) => Math.round(b.position.y)));
   assert.ok(ys.size > 1, 'Multi-count props should stagger vertically');

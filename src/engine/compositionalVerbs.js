@@ -1,12 +1,7 @@
-// Compositional Verb Runtime for Autonomous Props, Keyframe Tweens & Environmental Arena Hazards
+// Compositional Verb Runtime for Autonomous Props, Keyframe Tweens & Ragdoll State Transitions
 import Matter from 'matter-js';
 import { CELL_TYPES } from './cellularAutomata.js';
-import {
-  createPropFromVerb,
-  normalizeSpriteDeformation,
-  inferSpriteDeformation
-} from './proceduralProps.js';
-import { vfxSystem } from './vfxSystem.js';
+import { normalizeSpriteDeformation } from './proceduralProps.js';
 import { random } from '../utils/prng.js';
 
 const { Bodies, Body, World } = Matter;
@@ -35,17 +30,6 @@ export const VALID_RAGDOLL_STATES = new Set([
   'PETRIFY_STONE',
   'LEVITATE',
   'MANIC_PANIC'
-]);
-
-export const VALID_ARENA_HAZARDS = new Set([
-  'FLOOD_LAVA',
-  'FLOOD_ACID',
-  'FLOOD_WATER',
-  'FLOOD_GOLD',
-  'ACID_RAIN',
-  'METEOR_SHOWER',
-  'LASER_SWEEP',
-  'ENCAGE_PLAYER'
 ]);
 
 const PROJECTILE_TYPE_STYLES = {
@@ -160,11 +144,6 @@ export function registerPropBehavior(behaviorsState, params = {}, props = [], la
       body.customData.animStyle = null;
     } else if (explicitAnimRaw !== undefined) {
       body.customData.animStyle = normalizeSpriteDeformation(explicitAnimRaw) || body.customData.animStyle || null;
-    } else if (!body.customData.animStyle) {
-      body.customData.animStyle = inferSpriteDeformation(
-        body.customData.customDef?.name || body.customData.propType || body.label,
-        behavior
-      );
     }
 
     if (behavior === 'BOUNCE_CHAOS') {
@@ -464,78 +443,10 @@ export function applyRagdollStateVerb(ragdoll, params = {}, caEngine = null, syn
 }
 
 // =========================================================================
-// 4. ARENA_HAZARD
+// 4. Projectile TTL Cleanup
 // =========================================================================
-export function registerArenaHazard(hazardsState, params = {}, context = {}) {
-  if (!Array.isArray(hazardsState)) return null;
-  const hazard = String(params.hazard || params.type || 'FLOOD_GOLD').toUpperCase();
-  if (!VALID_ARENA_HAZARDS.has(hazard)) return null;
-
-  const { engine, ragdoll, props = [], cellular = null, audioSynth = null } = context;
-  const playerPos = getPlayerAnchor(ragdoll);
-
-  if (hazard === 'ENCAGE_PLAYER') {
-    const cx = clamp(params.x ?? playerPos.x, 120, 840);
-    const barOpts = { isStatic: true, restitution: 0.1, friction: 0.9, label: 'prop_cage_bar' };
-
-    const leftBar = Bodies.rectangle(cx - 58, 436, 14, 136, barOpts);
-    leftBar.customData = { propType: 'cage_bar', width: 14, height: 136, color: '#64748b', isCage: true };
-
-    const rightBar = Bodies.rectangle(cx + 58, 436, 14, 136, barOpts);
-    rightBar.customData = { propType: 'cage_bar', width: 14, height: 136, color: '#64748b', isCage: true };
-
-    const topBar = Bodies.rectangle(cx, 361, 130, 14, barOpts);
-    topBar.customData = {
-      propType: 'cage_bar',
-      width: 130,
-      height: 14,
-      color: '#475569',
-      isCage: true,
-      cageGrateWidth: 102,
-      cageGrateHeight: 136
-    };
-
-    const cageBodies = [leftBar, rightBar, topBar];
-    cageBodies.forEach((b) => props.push(b));
-    if (engine?.world) World.add(engine.world, cageBodies);
-    if (cellular) cellular.spawnCircle(cx, 420, 48, CELL_TYPES.SPARK, 28);
-    vfxSystem.spawnFloatingText(cx, 340, 'CAGED!', '#94a3b8', 18);
-    audioSynth?.playThud?.(1.1);
-
-    return { id: nextHandleId++, hazard, bodies: cageBodies, instant: true };
-  }
-
-  const durationMs = clamp(
-    Number(params.duration_ms) || (hazard === 'LASER_SWEEP' ? 1800 : 2400),
-    400,
-    4500
-  );
-
-  const entry = {
-    id: nextHandleId++,
-    hazard,
-    elapsedMs: 0,
-    durationMs,
-    tickAccumulatorMs: 0,
-    nonLethal: Boolean(params.nonLethal),
-    startX: clamp(params.start_x ?? 80, 60, 900),
-    endX: clamp(params.end_x ?? 880, 60, 900),
-    beamX: clamp(params.start_x ?? 80, 60, 900),
-    params: { ...params }
-  };
-
-  if (hazard === 'LASER_SWEEP') {
-    audioSynth?.playLaserDisintegrate?.();
-  }
-
-  hazardsState.push(entry);
-  return entry;
-}
-
-export function stepArenaHazards(hazardsState, context = {}, dtMs = 1000 / 60) {
-  const { engine, ragdoll, props = [], cellular = null, isHarmless = false, audioSynth = null } = context;
-
-  // Expire temporary projectiles so they never permanently saturate MAX_TOTAL_PROPS
+export function stepProjectiles(props = [], engine = null, dtMs = 1000 / 60) {
+  if (!Array.isArray(props) || props.length === 0) return;
   for (let pIdx = props.length - 1; pIdx >= 0; pIdx--) {
     const p = props[pIdx];
     if (p?.customData?.isProjectile && typeof p.customData.lifeMs === 'number') {
@@ -546,196 +457,4 @@ export function stepArenaHazards(hazardsState, context = {}, dtMs = 1000 / 60) {
       }
     }
   }
-
-  if (!Array.isArray(hazardsState) || hazardsState.length === 0) return;
-
-  for (let i = hazardsState.length - 1; i >= 0; i--) {
-    const hz = hazardsState[i];
-    hz.elapsedMs += dtMs;
-    hz.tickAccumulatorMs += dtMs;
-    const progress = Math.min(1, hz.elapsedMs / hz.durationMs);
-    const nonLethal = Boolean(hz.nonLethal || isHarmless);
-
-    switch (hz.hazard) {
-      case 'FLOOD_LAVA': {
-        if (cellular) {
-          const sx = 80 + Math.floor(random() * 800);
-          cellular.spawnCircle(sx, 488, 22, CELL_TYPES.LAVA, 18, (random() - 0.5) * 2, -1);
-          cellular.spawnCircle(64, 476, 14, CELL_TYPES.LAVA, 10, 2.5, -0.5);
-          cellular.spawnCircle(896, 476, 14, CELL_TYPES.LAVA, 10, -2.5, -0.5);
-        }
-        break;
-      }
-
-      case 'FLOOD_ACID': {
-        if (cellular) {
-          const sx = 72 + Math.floor(random() * 816);
-          cellular.spawnCircle(sx, 490, 20, CELL_TYPES.ACID, 18, (random() - 0.5) * 2, -0.5);
-          cellular.spawnCircle(60, 480, 12, CELL_TYPES.ACID, 10, 2.5, 0);
-          cellular.spawnCircle(900, 480, 12, CELL_TYPES.ACID, 10, -2.5, 0);
-        }
-        break;
-      }
-
-      case 'FLOOD_WATER': {
-        if (cellular) {
-          const sx = 72 + Math.floor(random() * 816);
-          cellular.spawnCircle(sx, 490, 20, CELL_TYPES.WATER, 20, (random() - 0.5) * 2, -0.5);
-          cellular.spawnCircle(60, 480, 12, CELL_TYPES.WATER, 12, 2.5, 0);
-          cellular.spawnCircle(900, 480, 12, CELL_TYPES.WATER, 12, -2.5, 0);
-        }
-        break;
-      }
-
-      case 'FLOOD_GOLD': {
-        if (cellular) {
-          const gx = 90 + Math.floor(random() * 780);
-          cellular.spawnCircle(gx, 68, 26, CELL_TYPES.GOLD, 18, (random() - 0.5) * 2, 2);
-        }
-        if (hz.tickAccumulatorMs >= 320 && props.length < MAX_TOTAL_PROPS) {
-          hz.tickAccumulatorMs = 0;
-          const spawnX = clamp(320 + random() * 320, ARENA_LEFT, ARENA_RIGHT);
-          const goldProps = createPropFromVerb({
-            prop_type: 'GOLD_BAR',
-            x: spawnX,
-            y: 78,
-            vx: (random() - 0.5) * 3,
-            vy: 8,
-            mass: 45,
-            scale: 2.5
-          });
-          goldProps.forEach((b) => {
-            props.push(b);
-            if (engine?.world) World.add(engine.world, b);
-          });
-          audioSynth?.playCoin?.();
-        }
-        break;
-      }
-
-      case 'ACID_RAIN': {
-        if (cellular) {
-          for (let d = 0; d < 4; d++) {
-            const rx = 56 + Math.floor(random() * 848);
-            cellular.spawnCircle(rx, 52, 8, CELL_TYPES.ACID, 6, (random() - 0.5) * 0.8, 3.2);
-          }
-        }
-        break;
-      }
-
-      case 'METEOR_SHOWER': {
-        if (hz.tickAccumulatorMs >= 360 && props.length < MAX_TOTAL_PROPS) {
-          hz.tickAccumulatorMs = 0;
-          const playerPos = getPlayerAnchor(ragdoll);
-          const fromLeft = random() < 0.5;
-          const mx = clamp(playerPos.x + (fromLeft ? -260 : 260) + (random() - 0.5) * 140, ARENA_LEFT, ARENA_RIGHT);
-          const meteors = createPropFromVerb({
-            prop_type: 'METEOR',
-            x: mx,
-            y: 66,
-            vx: fromLeft ? 7 + random() * 5 : -(7 + random() * 5),
-            vy: 14 + random() * 6,
-            mass: nonLethal ? 90 : 320,
-            scale: 3.2
-          });
-          meteors.forEach((m) => {
-            props.push(m);
-            if (engine?.world) World.add(engine.world, m);
-          });
-          if (cellular) cellular.spawnCircle(mx, 66, 18, CELL_TYPES.FIRE, 14);
-          audioSynth?.playThud?.(0.9);
-        }
-        break;
-      }
-
-      case 'LASER_SWEEP': {
-        hz.beamX = hz.startX + (hz.endX - hz.startX) * progress;
-        if (cellular) {
-          cellular.spawnCircle(hz.beamX, 496, 14, CELL_TYPES.SPARK, 12, (random() - 0.5) * 3, -2);
-          cellular.spawnCircle(hz.beamX, 492, 10, CELL_TYPES.FIRE, 6, 0, -1.5);
-        }
-
-        if (hz.tickAccumulatorMs >= 260) {
-          hz.tickAccumulatorMs = 0;
-          audioSynth?.playLaserDisintegrate?.();
-        }
-
-        // Apply thermal knockback to ragdoll parts crossed by the vertical beam
-        const canApplyBeamDamage = hz.beamDamageCooldownMs === undefined || hz.beamDamageCooldownMs <= 0;
-        hz.beamDamageCooldownMs = Math.max(0, (hz.beamDamageCooldownMs || 0) - dtMs);
-        let damagedThisTick = false;
-
-        if (ragdoll?.parts) {
-          Object.entries(ragdoll.parts).forEach(([partKey, partBody]) => {
-            if (!partBody) return;
-            if (Math.abs(partBody.position.x - hz.beamX) < 20) {
-              Body.applyForce(partBody, partBody.position, {
-                x: Math.sign(hz.endX - hz.startX || 1) * 0.004 * (partBody.mass || 2),
-                y: -0.002 * (partBody.mass || 2)
-              });
-              if (!nonLethal && canApplyBeamDamage && !damagedThisTick && !ragdoll.isDead && partKey !== 'head' && partKey !== 'torso') {
-                damagedThisTick = true;
-                hz.beamDamageCooldownMs = 260;
-                ragdoll.burn?.(audioSynth);
-                ragdoll.takeDamage?.(18, partBody.position, audioSynth, cellular);
-              }
-            }
-          });
-        }
-
-        // Scorch props in beam path
-        props.forEach((p) => {
-          if (p && !p.isStatic && Math.abs(p.position.x - hz.beamX) < 28) {
-            Body.applyForce(p, p.position, { x: 0.0015 * (p.mass || 10), y: -0.002 * (p.mass || 10) });
-          }
-        });
-        break;
-      }
-
-      default:
-        break;
-    }
-
-    if (hz.elapsedMs >= hz.durationMs) {
-      hazardsState.splice(i, 1);
-    }
-  }
-}
-
-export function renderArenaHazards(ctx, hazardsState = []) {
-  if (!ctx || !Array.isArray(hazardsState) || hazardsState.length === 0) return;
-
-  hazardsState.forEach((hz) => {
-    if (hz.hazard === 'LASER_SWEEP') {
-      const bx = hz.beamX ?? 480;
-      ctx.save();
-
-      // Outer crimson/magenta beam halo
-      ctx.strokeStyle = 'rgba(239, 35, 60, 0.45)';
-      ctx.lineWidth = 18;
-      ctx.shadowColor = '#ef233c';
-      ctx.shadowBlur = 18;
-      ctx.beginPath();
-      ctx.moveTo(bx, 38);
-      ctx.lineTo(bx, 504);
-      ctx.stroke();
-
-      // Inner white-hot plasma core
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(bx, 38);
-      ctx.lineTo(bx, 504);
-      ctx.stroke();
-
-      // Emitter lens & floor scorch flare
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(bx, 42, 8, 0, Math.PI * 2);
-      ctx.arc(bx, 502, 10, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
-    }
-  });
 }
