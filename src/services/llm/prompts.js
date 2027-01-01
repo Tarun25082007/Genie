@@ -63,6 +63,14 @@ OUTPUT STRICT VALID JSON ONLY (no markdown fences, no extra prose):
   ]
 }`;
 
+function sanitizePromptLine(val, maxLen = 300) {
+  return String(val || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
 /**
  * Formats previous wishes from the current run so the AI can make callbacks
  * and avoid repeating the same prop, twist, or verb combo.
@@ -70,23 +78,17 @@ OUTPUT STRICT VALID JSON ONLY (no markdown fences, no extra prose):
  */
 export function formatWishHistoryBlock(wishHistory = []) {
   if (!Array.isArray(wishHistory) || wishHistory.length === 0) return '';
-  const sanitizeLine = (val, maxLen) =>
-    String(val || '')
-      .replace(/[\r\n\t]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, maxLen);
 
   const entries = wishHistory.slice(-4).map((item, idx) => {
     const num = Number.isFinite(Number(item?.wishNumber)) ? Math.round(Number(item.wishNumber)) : idx + 1;
-    const wish = sanitizeLine(item?.wishText, 120);
+    const wish = sanitizePromptLine(item?.wishText, 120);
     if (!wish) return null;
     const status = item?.survived ? 'SURVIVED' : 'DIED';
-    const mode = sanitizeLine(item?.outcomeMode, 16) || (item?.survived ? 'LITERAL' : 'LETHAL');
-    const twist = sanitizeLine(item?.loopholeExplanation, 120);
-    const prop = sanitizeLine(item?.propName, 32);
+    const mode = sanitizePromptLine(item?.outcomeMode, 16) || (item?.survived ? 'LITERAL' : 'LETHAL');
+    const twist = sanitizePromptLine(item?.loopholeExplanation, 120);
+    const prop = sanitizePromptLine(item?.propName, 32);
     const verbs = Array.isArray(item?.verbsUsed)
-      ? [...new Set(item.verbsUsed.map((v) => sanitizeLine(v, 24)).filter(Boolean))].slice(0, 8).join(',')
+      ? [...new Set(item.verbsUsed.map((v) => sanitizePromptLine(v, 24)).filter(Boolean))].slice(0, 8).join(',')
       : '';
     const parts = [`- Wish ${num}: "${wish}" -> ${status} (${mode})`];
     if (twist) parts.push(`twist: ${twist}`);
@@ -164,16 +166,21 @@ export const STAGE2_COMPILER_PROMPT_TEMPLATE = STAGE2_ANIMATION_COMPILER_PROMPT;
 
 export function buildStage2CompilerPrompt(wishText, stage1 = {}, twistSeed = null) {
   const survived = Boolean(stage1.survived);
+  const cleanWish = sanitizePromptLine(wishText, 280);
   const modeLabel = survived
     ? 'NON-LETHAL (survived: true — obey non-lethal safety rules)'
     : 'LETHAL (survived: false — fatal physics permitted)';
+  const outcomeTone = sanitizePromptLine(stage1.outcome_mode, 24) || (survived ? 'LITERAL' : 'LETHAL');
+  const propSpec = sanitizePromptLine(stage1.prop_visual_spec, 300) || cleanWish;
+  const animStyle = sanitizePromptLine(stage1.anim_style, 32) || 'NONE';
+  const animScript = sanitizePromptLine(stage1.animation_script, 600) || `Invent an original physical sequence for "${cleanWish}".`;
   const lines = [
-    `PLAYER WISH: "${wishText}"`,
+    `PLAYER WISH: "${cleanWish}"`,
     `SURVIVAL MODE: ${modeLabel}`,
-    `OUTCOME TONE: ${stage1.outcome_mode || (survived ? 'LITERAL' : 'LETHAL')}`,
-    `PROP VISUAL SPEC: ${stage1.prop_visual_spec || wishText}`,
-    `ANIMATION STYLE: ${stage1.anim_style || 'NONE'}`,
-    `ANIMATION SCRIPT: ${stage1.animation_script || `Invent an original physical sequence for "${wishText}".`}`
+    `OUTCOME TONE: ${outcomeTone}`,
+    `PROP VISUAL SPEC: ${propSpec}`,
+    `ANIMATION STYLE: ${animStyle}`,
+    `ANIMATION SCRIPT: ${animScript}`
   ];
   if (twistSeed !== null && twistSeed !== undefined) {
     lines.push(`CREATIVITY SEED: ${twistSeed}`);

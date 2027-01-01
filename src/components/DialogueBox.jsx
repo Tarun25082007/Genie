@@ -212,10 +212,10 @@ export default function DialogueBox({
   return (
     <div
       onClick={handleClick}
-      className={`absolute ${positionClasses} z-30 select-none`}
+      className={`absolute ${positionClasses} max-h-[calc(100%-1.25rem)] z-30 select-none flex flex-col`}
     >
       <div
-        className="p-2.5 md:p-3 rounded-2xl shadow-2xl border-2 backdrop-blur-md transition-all relative overflow-hidden"
+        className="p-2.5 md:p-3 rounded-2xl shadow-2xl border-2 backdrop-blur-md transition-all relative overflow-x-hidden overflow-y-auto max-h-full"
         style={{
           backgroundColor: theme?.chamberColors?.bgBottom
             ? `${theme.chamberColors.bgBottom}${isExecuting ? 'd0' : 'e8'}`
@@ -361,6 +361,21 @@ export default function DialogueBox({
           {displayedText}
           {isTyping && <span className="inline-block w-1.5 h-3 bg-amber-400 ml-1 animate-pulse" />}
         </p>
+        {isTyping && (
+          <div className="mt-1 flex justify-end">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleClick();
+              }}
+              aria-label="Skip typing animation"
+              className="text-[9px] font-pixel px-1.5 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white transition-colors"
+            >
+              SKIP
+            </button>
+          </div>
+        )}
 
         {/* Legal Explanation Drawer */}
         {showLegalBreakdown && loopholeExplanation && (

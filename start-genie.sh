@@ -16,10 +16,4 @@ fi
 URL="http://127.0.0.1:3000"
 echo "Starting GENIE at ${URL} ..."
 
-if command -v open >/dev/null 2>&1; then
-  (sleep 2 && open "$URL") >/dev/null 2>&1 &
-elif command -v xdg-open >/dev/null 2>&1; then
-  (sleep 2 && xdg-open "$URL") >/dev/null 2>&1 &
-fi
-
 exec npm run dev

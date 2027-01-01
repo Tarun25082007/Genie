@@ -736,13 +736,3 @@ export function renderPropBody(ctx, body, timeMs = (typeof performance !== 'unde
 
   ctx.restore();
 }
-
-export const createPropSprite = getOffscreenPixelSprite;
-
-export function spawnPropBody(world, params, customProp) {
-  const bodies = createPropFromVerb(params, customProp);
-  if (world && bodies.length > 0) {
-    Matter.World.add(world, bodies);
-  }
-  return bodies;
-}

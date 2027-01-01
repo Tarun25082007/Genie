@@ -164,10 +164,6 @@ export class CellularAutomataEngine {
     this.spawnCircleGrid(cx, cy, r, type, count, baseVx, baseVy);
   }
 
-  coupleMatterBodies(matterBodies, onFluidForces = null) {
-    this.syncMatterBodies(matterBodies, onFluidForces);
-  }
-
   // 4.1 Exact Part OBB / Circle / Polygon Solid Mask & Fluid/Thermal Tally (Matter.js -> 320x180 CA Grid)
   syncMatterBodies(matterBodies, onFluidForces = null) {
     this.solidMask.fill(0);

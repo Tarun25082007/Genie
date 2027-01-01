@@ -62,6 +62,7 @@ export default function App() {
 
   const victoryTimeoutRef = useRef(null);
   const lastRunOutcomeRef = useRef(null);
+  const pendingPreviousCertificateRef = useRef(null);
   const audioUnlockedRef = useRef(false);
   const wishRequestIdRef = useRef(0);
   const wishAbortControllerRef = useRef(null);
@@ -113,6 +114,14 @@ export default function App() {
     return () => clearInterval(intervalId);
   }, [isWaitingForLlm]);
 
+  const restorePendingPreviousCertificate = () => {
+    const prevCert = pendingPreviousCertificateRef.current;
+    if (!prevCert) return;
+    pendingPreviousCertificateRef.current = null;
+    setActiveCertificate(prevCert.certificate);
+    setIsCertificateMinimized(prevCert.isMinimized);
+  };
+
   const handleCancelWish = () => {
     if (!isWaitingForLlm) return;
     cancelPendingWishRequest();
@@ -120,6 +129,7 @@ export default function App() {
     setIsWaitingForLlm(false);
     setExecutionStageLabel('');
     setIsExecuting(false);
+    restorePendingPreviousCertificate();
     setLiveAnnouncement('Wish request cancelled.');
     setCurrentDialogue({
       speaker: customization?.genie?.name || theme.name,
@@ -220,6 +230,9 @@ export default function App() {
     setIsWaitingForLlm(true);
     setExecutionStageLabel('Weaving your wish...');
     setLiveAnnouncement(`Submitting wish ${effectiveWishNumber} of ${maxWishes}.`);
+    pendingPreviousCertificateRef.current = activeCertificate
+      ? { certificate: activeCertificate, isMinimized: isCertificateMinimized }
+      : null;
     setActiveCertificate(null);
     setIsCertificateMinimized(false);
     vfxSystem.spawnEmote(480, 400, 'QUESTION');
@@ -292,6 +305,7 @@ export default function App() {
       setExecutionStageLabel('');
 
       if (scenario) {
+        pendingPreviousCertificateRef.current = null;
         if (shouldResetRunState) {
           setWishNumber(1);
           setSurvivedWishesCount(0);
@@ -320,6 +334,7 @@ export default function App() {
         setLiveAnnouncement('Wish sealed. Executing scene.');
         vfxSystem.spawnFloatingText(480, 360, '✨ WISH SEALED!', '#a855f7', 16);
       } else {
+        restorePendingPreviousCertificate();
         setIsExecuting(false);
       }
     } catch (err) {
@@ -341,6 +356,7 @@ export default function App() {
         survived: false
       });
       vfxSystem.spawnFloatingText(480, 360, '⚠️ DIRECTOR ERROR!', '#ef4444', 16);
+      restorePendingPreviousCertificate();
       setIsWaitingForLlm(false);
       setExecutionStageLabel('');
       setIsExecuting(false);
@@ -445,6 +461,7 @@ export default function App() {
     cancelPendingWishRequest();
     clearVictoryTimeout();
     lastRunOutcomeRef.current = null;
+    pendingPreviousCertificateRef.current = null;
     audioSynth.playButton();
     choreographyRunner.reset();
     setActiveCertificate(null);
@@ -615,10 +632,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => {
-              audioSynth.playButton();
-              setIsSettingsModalOpen(true);
-            }}
+            onClick={handleOpenSettings}
             aria-label="LLM Router & Audio Settings"
             title="LLM Router & Audio Settings"
             className="p-1.5 rounded-xl bg-black/40 hover:bg-black/60 border border-slate-800 text-slate-300 hover:text-white transition-colors"

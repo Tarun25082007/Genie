@@ -718,11 +718,6 @@ export class PlayerRagdoll {
     }
   }
 
-  // Alias for backward compatibility with choreography runner
-  destroyJoint(jointName, _bloodBurst = 120, caEngine = null) {
-    this.severJoint(jointName, caEngine, audioSynth);
-  }
-
   // Guaranteed fatal kill helper (severs neck if alive and ensures isDead === true)
   kill(caEngine = null, synth = audioSynth) {
     if (this.isDead) return;

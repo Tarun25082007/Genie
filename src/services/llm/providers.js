@@ -23,6 +23,19 @@ function isGroqDecommissionedError(errText = '') {
   return /model_decommissioned/i.test(String(errText));
 }
 
+function isGroqRetryableStatus(status, errText = '', retryTransient = true) {
+  if (
+    status === 404 ||
+    /model_not_found/i.test(String(errText || '')) ||
+    isGroqDecommissionedError(errText) ||
+    isGroqJsonValidationError(status, errText)
+  ) {
+    return true;
+  }
+  if (!retryTransient) return false;
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
 function extractGeminiResponseText(data) {
   const parts = data?.candidates?.[0]?.content?.parts;
   if (!Array.isArray(parts)) return '';
@@ -80,10 +93,13 @@ async function runGroqChatRequest({
   temperature,
   initialMaxTokensBase,
   timeoutMs,
+  totalDeadlineMs,
+  retryTransient = true,
   signal,
   errorPrefix
 }) {
-  const sendRequest = async (m, { useJsonFormat = true, maxTokens = initialMaxTokensBase } = {}) => {
+  const deadlineAt = Date.now() + totalDeadlineMs;
+  const sendRequest = async (m, { useJsonFormat = true, maxTokens = initialMaxTokensBase, attemptTimeoutMs = timeoutMs } = {}) => {
     const payload = {
       model: m,
       messages: [
@@ -107,19 +123,34 @@ async function runGroqChatRequest({
         'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify(payload)
-    }, timeoutMs, readCloudResponse);
+    }, attemptTimeoutMs, readCloudResponse);
   };
 
   let lastError = null;
-  for (const m of candidateModels) {
+  for (let i = 0; i < candidateModels.length; i++) {
+    const remainingMs = deadlineAt - Date.now();
+    if (i > 0 && remainingMs <= 1000) {
+      break;
+    }
+    const perAttemptTimeoutMs = Math.max(1000, Math.min(timeoutMs, remainingMs));
+    const m = candidateModels[i];
     try {
       const initialMaxTokens = isGroqReasoningModel(m) ? 4096 : initialMaxTokensBase;
-      let res = await sendRequest(m, { useJsonFormat: true, maxTokens: initialMaxTokens });
+      let res = await sendRequest(m, {
+        useJsonFormat: true,
+        maxTokens: initialMaxTokens,
+        attemptTimeoutMs: perAttemptTimeoutMs
+      });
 
       if (!res.ok) {
         let errText = res.bodyText ?? '';
-        if (isGroqJsonValidationError(res.status, errText)) {
-          res = await sendRequest(m, { useJsonFormat: false, maxTokens: 4096 });
+        const retryRemainingMs = deadlineAt - Date.now();
+        if (isGroqJsonValidationError(res.status, errText) && retryRemainingMs > 1000) {
+          res = await sendRequest(m, {
+            useJsonFormat: false,
+            maxTokens: 4096,
+            attemptTimeoutMs: Math.min(timeoutMs, retryRemainingMs)
+          });
           if (!res.ok) {
             errText = res.bodyText ?? '';
           }
@@ -127,12 +158,7 @@ async function runGroqChatRequest({
         if (!res.ok) {
           const safeErr = formatUpstreamError(errText, res.status, res.statusText);
           lastError = new Error(`${errorPrefix(m, res.status)}: ${safeErr}`);
-          if (
-            res.status !== 404 &&
-            !/model_not_found/i.test(errText) &&
-            !isGroqDecommissionedError(errText) &&
-            !isGroqJsonValidationError(res.status, errText)
-          ) {
+          if (!isGroqRetryableStatus(res.status, errText, retryTransient)) {
             throw lastError;
           }
           continue;
@@ -145,7 +171,9 @@ async function runGroqChatRequest({
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err;
-      if (/(?:failed \(|HTTP )(?!404\b)\d+/.test(String(err?.message || ''))) {
+      const msg = String(err?.message || '');
+      const statusMatch = msg.match(/(?:failed \(|HTTP )(\d+)/);
+      if (statusMatch && !isGroqRetryableStatus(Number(statusMatch[1]), msg, retryTransient)) {
         throw err;
       }
     }
@@ -172,6 +200,7 @@ export async function queryGroq(wishText, apiKey, model, systemPrompt, twistSeed
     temperature: 0.9,
     initialMaxTokensBase: 2048,
     timeoutMs: 20000,
+    totalDeadlineMs: 35000,
     signal,
     errorPrefix: (m, status) => (status ? `Groq model ${m} failed (${status})` : `Groq model ${m}`)
   });
@@ -193,6 +222,8 @@ export async function queryGroqStage2(apiKey, stage2UserPrompt, model = DEFAULT_
     temperature: 0.7,
     initialMaxTokensBase: 2400,
     timeoutMs: 15000,
+    totalDeadlineMs: 25000,
+    retryTransient: false,
     signal,
     errorPrefix: (m, status) => (status ? `Groq Stage 2 (${m}) HTTP ${status}` : `Groq Stage 2 (${m})`)
   });
@@ -249,9 +280,9 @@ async function runGeminiGenerateContent({
 
       if (!res.ok) {
         let errText = res.bodyText ?? '';
-        if (res.status === 400 && /thinking/i.test(errText)) {
-          const retryBudget = Math.max(1000, Math.min(attemptTimeoutMs, deadlineAt - Date.now()));
-          res = await sendRequest(targetModel, false, retryBudget);
+        const retryRemainingMs = deadlineAt - Date.now();
+        if (res.status === 400 && /thinking/i.test(errText) && retryRemainingMs > 1000) {
+          res = await sendRequest(targetModel, false, Math.min(attemptTimeoutMs, retryRemainingMs));
           if (!res.ok) {
             errText = res.bodyText ?? '';
           }
@@ -544,6 +575,9 @@ export async function testProviderConnection(
       const installedModels = (data.models || []).map((m) => m.name || m.model || '');
 
       const verifyOllamaStage2 = async (stage1Label) => {
+        if (stage2Provider === 'ollama_weak') {
+          return null;
+        }
         if (stage2Provider === 'groq' || stage2Provider === 'gemini') {
           return verifyStage2IfNeeded(stage1Label);
         }

@@ -104,7 +104,7 @@ export async function interpretWishWithDirector(
 
   const resolvedApiKey = String(credentials?.apiKey || '').trim();
   const groqStage1Model = sanitizeCloudModelId(credentials?.groqModel, DEFAULT_GROQ_MODEL);
-  const groqStage2Model = sanitizeCloudModelId(credentials?.groqHybridModel, DEFAULT_GROQ_STAGE2_MODEL);
+  const groqStage2Model = sanitizeCloudModelId(credentials?.groqHybridModel || credentials?.groqModel, DEFAULT_GROQ_STAGE2_MODEL);
   const geminiStage1Model = sanitizeCloudModelId(credentials?.geminiModel, DEFAULT_GEMINI_MODEL);
   const geminiStage2Model = sanitizeCloudModelId(credentials?.geminiHybridModel || credentials?.geminiModel, DEFAULT_GEMINI_MODEL);
 
@@ -196,6 +196,7 @@ export async function interpretWishWithDirector(
     let stage2UsedModel = weakModel;
     let usedHybridGroq = false;
     let usedHybridGemini = false;
+    let fallbackReason = '';
     let sanitized = null;
 
     try {
@@ -225,34 +226,56 @@ export async function interpretWishWithDirector(
       ).trim();
       const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
 
-      if (stage2Mode === 'hybrid_groq' && isOnline && candidateHybridGroqKey) {
-        try {
-          onProgress?.('Conjuring your curse...');
-          const groqRaw = await queryGroqStage2(candidateHybridGroqKey, stage2Prompt, groqStage2Model, signal);
-          const groqParsed = parseJsonResponse(groqRaw);
-          sanitized = compileAndValidateStage2(groqParsed);
-          stage2UsedModel = `groq:${groqStage2Model}`;
-          usedHybridGroq = true;
-        } catch (hybridErr) {
-          if (isAbortError(hybridErr) || isCloudAuthError(hybridErr)) throw hybridErr;
-          console.warn(`Hybrid Groq Stage 2 failed (${hybridErr?.message}); retrying on local LLM ${weakModel}`);
+      if (stage2Mode === 'hybrid_groq') {
+        if (!isOnline) {
+          fallbackReason = 'offline';
+          onProgress?.('Offline — finishing locally...');
+        } else if (!candidateHybridGroqKey) {
+          fallbackReason = 'missing_groq_key';
+          console.warn(`Hybrid Groq Stage 2 skipped (missing Groq API key); running Stage 2 on local LLM ${weakModel}`);
+          onProgress?.('No Groq key — finishing locally...');
+        } else {
+          try {
+            onProgress?.('Conjuring your curse...');
+            const groqRaw = await queryGroqStage2(candidateHybridGroqKey, stage2Prompt, groqStage2Model, signal);
+            const groqParsed = parseJsonResponse(groqRaw);
+            sanitized = compileAndValidateStage2(groqParsed);
+            stage2UsedModel = `groq:${groqStage2Model}`;
+            usedHybridGroq = true;
+          } catch (hybridErr) {
+            if (isAbortError(hybridErr) || isCloudAuthError(hybridErr)) throw hybridErr;
+            fallbackReason = 'groq_error';
+            console.warn(`Hybrid Groq Stage 2 failed (${hybridErr?.message}); retrying on local LLM ${weakModel}`);
+            onProgress?.('Groq unavailable — finishing locally...');
+          }
         }
-      } else if (stage2Mode === 'hybrid_gemini' && isOnline && candidateHybridGeminiKey) {
-        try {
-          onProgress?.('Conjuring your curse...');
-          const geminiRaw = await queryGeminiStage2(candidateHybridGeminiKey, stage2Prompt, geminiStage2Model, signal, onProgress);
-          const geminiParsed = parseJsonResponse(geminiRaw);
-          sanitized = compileAndValidateStage2(geminiParsed);
-          stage2UsedModel = `gemini:${geminiStage2Model}`;
-          usedHybridGemini = true;
-        } catch (hybridErr) {
-          if (isAbortError(hybridErr) || isCloudAuthError(hybridErr)) throw hybridErr;
-          console.warn(`Hybrid Gemini Stage 2 failed (${hybridErr?.message}); retrying on local LLM ${weakModel}`);
+      } else if (stage2Mode === 'hybrid_gemini') {
+        if (!isOnline) {
+          fallbackReason = 'offline';
+          onProgress?.('Offline — finishing locally...');
+        } else if (!candidateHybridGeminiKey) {
+          fallbackReason = 'missing_gemini_key';
+          console.warn(`Hybrid Gemini Stage 2 skipped (missing Gemini API key); running Stage 2 on local LLM ${weakModel}`);
+          onProgress?.('No Gemini key — finishing locally...');
+        } else {
+          try {
+            onProgress?.('Conjuring your curse...');
+            const geminiRaw = await queryGeminiStage2(candidateHybridGeminiKey, stage2Prompt, geminiStage2Model, signal, onProgress);
+            const geminiParsed = parseJsonResponse(geminiRaw);
+            sanitized = compileAndValidateStage2(geminiParsed);
+            stage2UsedModel = `gemini:${geminiStage2Model}`;
+            usedHybridGemini = true;
+          } catch (hybridErr) {
+            if (isAbortError(hybridErr) || isCloudAuthError(hybridErr)) throw hybridErr;
+            fallbackReason = 'gemini_error';
+            console.warn(`Hybrid Gemini Stage 2 failed (${hybridErr?.message}); retrying on local LLM ${weakModel}`);
+            onProgress?.('Gemini unavailable — finishing locally...');
+          }
         }
       }
 
       if (!usedHybridGroq && !usedHybridGemini) {
-        onProgress?.('Conjuring your curse...');
+        if (!fallbackReason) onProgress?.('Conjuring your curse...');
         const stage2Raw = await queryOllama(cleanWish, endpoint, weakModel, STAGE2_ANIMATION_COMPILER_PROMPT, twistSeed + 1, {
           numPredict: 1400,
           temperature: 0.75,
@@ -272,7 +295,8 @@ export async function interpretWishWithDirector(
         stage1_model: stage1Model,
         stage2_model: stage2UsedModel,
         stage1_think: false,
-        ...(usedHybridGroq || usedHybridGemini ? {} : { stage2_think: false })
+        ...(usedHybridGroq || usedHybridGemini ? {} : { stage2_think: false }),
+        ...(fallbackReason ? { fallback_reason: fallbackReason } : {})
       };
     } catch (stage2Err) {
       if (isAbortError(stage2Err)) throw stage2Err;

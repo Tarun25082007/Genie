@@ -203,9 +203,13 @@ export default function SettingsModal({
     const creds = settings.credentials || {};
     const currentStage2 = deriveStage2Provider(currentProvider, creds);
 
-    let targetModel = creds.model;
+    let targetModel = '';
     if (currentProvider === 'ollama_weak') {
       targetModel = creds.ollamaWeakModel || DEFAULT_OLLAMA_MODEL;
+    } else if (currentProvider === 'groq') {
+      targetModel = creds.groqModel?.trim() || '';
+    } else if (currentProvider === 'gemini') {
+      targetModel = creds.geminiModel?.trim() || '';
     }
 
     const hybridGroqKey =
@@ -271,15 +275,16 @@ export default function SettingsModal({
   const needsOllamaWeak = provider === 'ollama_weak' || stage2Provider === 'ollama_weak';
   const needsGroqKey = provider === 'groq' || stage2Provider === 'groq';
   const needsGeminiKey = provider === 'gemini' || stage2Provider === 'gemini';
+  const groqDisplayLabel = creds.groqModel?.trim() ? `Groq (${creds.groqModel.trim()})` : 'Groq Cloud';
   const geminiDisplayLabel = creds.geminiModel?.trim() ? `Gemini (${creds.geminiModel.trim()})` : 'Gemini 3.8';
   const labelForStage1 = (id) => ({
     ollama_weak: 'Local Model',
-    groq: 'Groq Cloud',
+    groq: groqDisplayLabel,
     gemini: geminiDisplayLabel
   }[id] || id);
   const labelForStage2 = (id) => ({
     ollama_weak: 'Local Model',
-    groq: 'Groq Cloud',
+    groq: groqDisplayLabel,
     gemini: geminiDisplayLabel
   }[id] || id);
   const accent = theme?.chamberColors?.accentHex || '#ffd166';
@@ -471,7 +476,7 @@ export default function SettingsModal({
                   <a
                     href="https://console.groq.com/keys"
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="text-[10px] text-amber-400 underline hover:text-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
                   >
                     <span>Get Free Key</span>
@@ -533,7 +538,7 @@ export default function SettingsModal({
                   <a
                     href="https://aistudio.google.com/app/apikey"
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="text-[10px] text-amber-400 underline hover:text-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
                   >
                     <span>Get Free Key</span>
@@ -648,6 +653,8 @@ export default function SettingsModal({
 
               {testStatus && !testStatus.loading && (
                 <span
+                  role="status"
+                  aria-live="polite"
                   className={`text-[11px] font-bold flex items-center gap-1 break-words ${
                     testStatus.success ? 'text-emerald-400' : 'text-rose-400'
                   }`}

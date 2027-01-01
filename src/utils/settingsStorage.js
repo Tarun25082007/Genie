@@ -101,7 +101,6 @@ export function loadInitialSettings() {
       groqModel: safeGetItem('genie_groqModel') || '',
       geminiModel: safeGetItem('genie_geminiModel') || '',
       endpoint: safeGetItem('genie_endpoint') || import.meta.env?.VITE_OLLAMA_ENDPOINT || 'http://localhost:11434',
-      model: safeGetItem('genie_model') || '',
       ollamaWeakModel: weakModel,
       ollamaStage2Mode: savedStage2Mode,
       stage2Provider: savedStage2Provider

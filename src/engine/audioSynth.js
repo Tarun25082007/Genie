@@ -53,10 +53,6 @@ export class AudioSynth {
     }
   }
 
-  clearPendingAudio() {
-    // Reserved hook for future scheduled timers; current SFX use Web Audio clock scheduling.
-  }
-
   canPlaySfx() {
     if (!this.ctx && typeof navigator !== 'undefined' && navigator.userActivation && !navigator.userActivation.hasBeenActive) {
       return false;
@@ -85,9 +81,6 @@ export class AudioSynth {
 
   setMuted(muted) {
     this.isMuted = Boolean(muted);
-    if (this.isMuted) {
-      this.clearPendingAudio();
-    }
     this.updateVolumes();
   }
 
@@ -376,10 +369,6 @@ export class AudioSynth {
     this.playGoreCrunch();
   }
 
-  playCrunch() {
-    this.playBoneCrunch();
-  }
-
   playCarCrash() {
     this.playThud(1.7);
     this.playGoreCrunch();
@@ -398,10 +387,6 @@ export class AudioSynth {
     gain.connect(this.sfxGain);
     osc.start(now);
     osc.stop(now + 0.27);
-  }
-
-  playLaugh(baseFreq = 135) {
-    this.playDemonLaugh(baseFreq);
   }
 
   playChime() {
@@ -630,10 +615,6 @@ export class AudioSynth {
     this.playVoiceBlip(600, 0);
   }
 
-  playPoof() {
-    this.playExplosion();
-  }
-
   // Divine Golden Resurrection Chime (C5 -> E5 -> G5 -> C6 Arpeggio)
   playResurrectionChime() {
     if (!this.canPlaySfx()) return;
@@ -818,7 +799,6 @@ export class AudioSynth {
   }
 
   stopAmbientMusic() {
-    this.clearPendingAudio();
     if (this.ambientInterval) {
       clearInterval(this.ambientInterval);
       this.ambientInterval = null;
