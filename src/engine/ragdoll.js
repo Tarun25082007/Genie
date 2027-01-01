@@ -288,7 +288,7 @@ export class PlayerRagdoll {
   // =========================================================================
   // SANITY & MADNESS DESCENT
   // =========================================================================
-  reduceSanity(amount, reason = '') {
+  reduceSanity(amount, _reason = '') {
     if (this.isDead) return;
     const oldStage = this.sanityStage;
     this.sanity = Math.max(0, this.sanity - amount);
@@ -335,7 +335,7 @@ export class PlayerRagdoll {
   // =========================================================================
   // DAMAGE & ACTUAL DEATH
   // =========================================================================
-  takeDamage(amount, sourcePos = null, synth = audioSynth, caEngine = null) {
+  takeDamage(amount, _sourcePos = null, synth = audioSynth, caEngine = null) {
     if (this.isDead) return;
 
     this.health = Math.max(0, this.health - amount);
@@ -719,7 +719,7 @@ export class PlayerRagdoll {
   }
 
   // Alias for backward compatibility with choreography runner
-  destroyJoint(jointName, bloodBurst = 120, caEngine = null) {
+  destroyJoint(jointName, _bloodBurst = 120, caEngine = null) {
     this.severJoint(jointName, caEngine, audioSynth);
   }
 
@@ -867,7 +867,6 @@ export class PlayerRagdoll {
     }
 
     const pos = { x: body.position.x, y: body.position.y };
-    const wasDeadBefore = this.isDead;
     if (partName === 'torso') {
       this.health = 0;
       this.isDead = true;
@@ -875,9 +874,6 @@ export class PlayerRagdoll {
 
     vfxSystem.spawnFloatingText(pos.x, pos.y - 20, 'GIBBED!', '#ef233c', 20);
     vfxSystem.triggerHitStop(4);
-    if (!wasDeadBefore && partName === 'torso') {
-      vfxSystem.spawnSoul(pos.x, pos.y);
-    }
 
     // Emit 60 BLOOD cells in CA engine
     if (caEngine) {

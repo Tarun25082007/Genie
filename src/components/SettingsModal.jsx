@@ -271,15 +271,16 @@ export default function SettingsModal({
   const needsOllamaWeak = provider === 'ollama_weak' || stage2Provider === 'ollama_weak';
   const needsGroqKey = provider === 'groq' || stage2Provider === 'groq';
   const needsGeminiKey = provider === 'gemini' || stage2Provider === 'gemini';
+  const geminiDisplayLabel = creds.geminiModel?.trim() ? `Gemini (${creds.geminiModel.trim()})` : 'Gemini 3.8';
   const labelForStage1 = (id) => ({
     ollama_weak: 'Local Model',
     groq: 'Groq Cloud',
-    gemini: 'Gemini 3.8'
+    gemini: geminiDisplayLabel
   }[id] || id);
   const labelForStage2 = (id) => ({
     ollama_weak: 'Local Model',
     groq: 'Groq Cloud',
-    gemini: 'Gemini 3.8'
+    gemini: geminiDisplayLabel
   }[id] || id);
   const accent = theme?.chamberColors?.accentHex || '#ffd166';
   const bg = theme?.chamberColors?.bgBottom || '#0f1325';

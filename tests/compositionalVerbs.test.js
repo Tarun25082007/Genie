@@ -128,7 +128,7 @@ test('TWEEN_PROP smoothly animates position, angle, and scale over duration_ms',
 });
 
 test('RAGDOLL_STATE transitions BURN, FREEZE, STRETCH, SQUASH (non-lethal & lethal), PETRIFY_STONE, LEVITATE, MANIC_PANIC', () => {
-  const { engine, ragdoll, cellular } = setupSandboxWorld();
+  const { ragdoll, cellular } = setupSandboxWorld();
 
   applyRagdollStateVerb(ragdoll, { state: 'BURN', nonLethal: true }, cellular, null, true);
   assert.equal(ragdoll.state, 'BURNING');

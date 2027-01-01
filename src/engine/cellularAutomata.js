@@ -56,6 +56,9 @@ export class CellularAutomataEngine {
 
     this.activeEmitters = [];
     this.frameCount = 0;
+    this.hasParticles = false;
+    this.hasStains = false;
+    this.lastRenderedEmpty = false;
     this.imageData = null;
     this.pixelBuffer = null;
 
@@ -91,6 +94,10 @@ export class CellularAutomataEngine {
       this.vx[idx] = initialVx;
       this.vy[idx] = initialVy;
       this.shade[idx] = Math.floor(random() * 4);
+      if (type !== CELL_TYPES.EMPTY) {
+        this.hasParticles = true;
+        this.lastRenderedEmpty = false;
+      }
     }
   }
 
@@ -102,10 +109,14 @@ export class CellularAutomataEngine {
     this.stainMask.fill(0);
     this.stepStamp.fill(0);
     this.activeEmitters = [];
+    this.hasParticles = false;
+    this.hasStains = false;
   }
 
   // Continuous Emitter Registration
   addEmitter(emitter) {
+    this.hasParticles = true;
+    this.lastRenderedEmpty = false;
     this.activeEmitters.push({
       x: emitter.x || 160,
       y: emitter.y || 90,
@@ -289,6 +300,11 @@ export class CellularAutomataEngine {
     }
     const stamp = this.frameCount;
 
+    // Fast idle path: skip OBB masking and 57,600-cell scan when grid & emitters are empty
+    if (!this.hasParticles && this.activeEmitters.length === 0) {
+      return;
+    }
+
     this.syncMatterBodies(matterBodies, onFluidForces);
 
     // 1. Process Active Emitters (e.g. Severed Stump Blood)
@@ -333,6 +349,7 @@ export class CellularAutomataEngine {
     const endX = leftToRight ? 320 : -1;
     const stepX = leftToRight ? 1 : -1;
 
+    let sawActiveCell = this.activeEmitters.length > 0;
     for (let y = 179; y >= 0; y--) {
       const rowOffset = y * 320;
       for (let x = startX; x !== endX; x += stepX) {
@@ -341,6 +358,7 @@ export class CellularAutomataEngine {
 
         const cell = this.cells[idx];
         if (cell === CELL_TYPES.EMPTY || cell === CELL_TYPES.WALL) continue;
+        sawActiveCell = true;
         this.stepStamp[idx] = stamp;
 
         // 3. Zero velocity on FIRE/SPARK/SMOKE so they use cellular rules and expire normally
@@ -393,6 +411,10 @@ export class CellularAutomataEngine {
         }
       }
     }
+
+    if (!sawActiveCell && this.activeEmitters.length === 0) {
+      this.hasParticles = false;
+    }
   }
 
   updateBallisticCell(x, y, idx, cell, onAcidContact) {
@@ -425,6 +447,8 @@ export class CellularAutomataEngine {
         // Impact Handling (only stamp permanent stains onto static chamber walls)
         if (cell === CELL_TYPES.BLOOD && this.solidMask[nextIdx] === 1) {
           this.stainMask[nextIdx] = 1;
+          this.hasStains = true;
+          this.lastRenderedEmpty = false;
         } else if (cell === CELL_TYPES.ACID && this.solidMask[nextIdx] === 2 && onAcidContact) {
           const bodyIdx = this.bodyIndexMask[nextIdx];
           if (bodyIdx >= 0) onAcidContact(bodyIdx);
@@ -505,10 +529,17 @@ export class CellularAutomataEngine {
     this.life[idx]--;
 
     // Scorch static chamber walls in bounds-safe cardinal contacts
-    if (x > 0 && this.solidMask[idx - 1] === 1 && random() < 0.1) this.stainMask[idx - 1] = 1;
-    if (x < 319 && this.solidMask[idx + 1] === 1 && random() < 0.1) this.stainMask[idx + 1] = 1;
-    if (y > 0 && this.solidMask[idx - 320] === 1 && random() < 0.1) this.stainMask[idx - 320] = 1;
-    if (y < 179 && this.solidMask[idx + 320] === 1 && random() < 0.1) this.stainMask[idx + 320] = 1;
+    const markScorch = (nIdx) => {
+      if (this.solidMask[nIdx] === 1 && random() < 0.1) {
+        this.stainMask[nIdx] = 1;
+        this.hasStains = true;
+        this.lastRenderedEmpty = false;
+      }
+    };
+    if (x > 0) markScorch(idx - 1);
+    if (x < 319) markScorch(idx + 1);
+    if (y > 0) markScorch(idx - 320);
+    if (y < 179) markScorch(idx + 320);
 
     // Upward drift (bounds-safe)
     if (y > 0) {
@@ -1011,6 +1042,21 @@ export class CellularAutomataEngine {
 
   // 4.2 Pixel Buffer Rendering (Zero-GC Uint32Array Little-Endian Hex)
   renderToImageData(ctx) {
+    if (!this.hasParticles && !this.hasStains) {
+      if (this.lastRenderedEmpty && this.imageData) {
+        return;
+      }
+      if (!this.imageData) {
+        this.imageData = ctx.createImageData(this.width, this.height);
+        this.pixelBuffer = new Uint32Array(this.imageData.data.buffer);
+      } else {
+        this.pixelBuffer.fill(0);
+      }
+      ctx.putImageData(this.imageData, 0, 0);
+      this.lastRenderedEmpty = true;
+      return;
+    }
+
     if (!this.imageData) {
       this.imageData = ctx.createImageData(this.width, this.height);
       this.pixelBuffer = new Uint32Array(this.imageData.data.buffer);
@@ -1034,6 +1080,7 @@ export class CellularAutomataEngine {
       }
     }
 
+    this.lastRenderedEmpty = false;
     ctx.putImageData(this.imageData, 0, 0);
   }
 

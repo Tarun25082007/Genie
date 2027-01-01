@@ -1537,3 +1537,111 @@ test('formatWishHistoryBlock and director inject run memory on Wish 2+ only', as
     globalThis.fetch = originalFetch;
   }
 });
+
+test('Regression: stage2Provider routes Ollama hybrid, parametric visual_spec works without matrix, wish text clamps to 280, and tester validates empty-model Stage 2 & hung bodies', async () => {
+  // 1. Parametric-only custom_prop.visual_spec is accepted without matrix
+  const parametric = sanitizeDirectorSchema({
+    survived: true,
+    loophole_score: 74,
+    genie_taunt: 'A shining bar!',
+    loophole_explanation: 'Heavy bullion.',
+    custom_prop: {
+      name: 'PARAMETRIC_BAR',
+      scale: 3.5,
+      mass: 90,
+      visual_spec: { archetype: 'gold_bar', material: 'gold', modifiers: ['glowing'] }
+    },
+    choreography_timeline: [
+      { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 480, y: 120 } }
+    ]
+  }, 'I want gold');
+  assert.equal(parametric.custom_prop.visual_spec.archetype, 'gold_bar');
+  assert.equal(parametric.custom_prop.matrix, undefined);
+
+  // 2. stage2Provider:'groq' triggers hybrid_groq even without legacy ollamaStage2Mode
+  const originalFetch = globalThis.fetch;
+  const originalSetTimeout = globalThis.setTimeout;
+  const seenPrompts = [];
+  const urls = [];
+  try {
+    globalThis.fetch = async (url, opts) => {
+      urls.push(String(url));
+      const body = JSON.parse(opts.body);
+      if (String(url).includes('/api/generate')) {
+        seenPrompts.push(body.prompt);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            response: JSON.stringify({
+              survived: true,
+              loophole_score: 70,
+              genie_taunt: 'Hybrid routed!',
+              loophole_explanation: 'Via stage2Provider.',
+              prop_visual_spec: 'glowing coin',
+              anim_style: 'PULSE_GLOW',
+              animation_script: 'Spawn coin.'
+            })
+          })
+        };
+      }
+      if (String(url).includes('api.groq.com/openai/v1/chat/completions')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  custom_prop: makeTestCustomProp('HYBRID_COIN', 'PULSE_GLOW'),
+                  choreography_timeline: [
+                    { time_ms: 100, verb: 'SPAWN_OBJECT', params: { prop_type: 'CUSTOM_PROP', x: 480, y: 120 } }
+                  ]
+                })
+              }
+            }]
+          })
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const longWish = 'a'.repeat(400);
+    const res = await interpretWishWithDirector(longWish, 'ollama_weak', {
+      endpoint: 'http://127.0.0.1:11434',
+      stage2Provider: 'groq',
+      groqApiKey: 'gsk_test_s2'
+    });
+    assert.equal(res.pipeline, 'hybrid_groq');
+    assert.equal(res.wishText.length, 280);
+    assert.equal(urls.some((u) => u.includes('api.groq.com')), true);
+    assert.match(seenPrompts[0], new RegExp(`"a{280}"`));
+
+    // 3. testProviderConnection checks missing Row 2 cloud key even when targetModel is empty
+    const { testProviderConnection } = await import('../src/services/llmDirector.js');
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('/api/tags')) {
+        return { ok: true, status: 200, json: async () => ({ models: [{ name: 'local:latest' }] }) };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+    const missingS2 = await testProviderConnection('ollama_weak', '', 'http://127.0.0.1:11434', '', '', '', 'groq');
+    assert.equal(missingS2.success, false);
+    assert.match(missingS2.message, /Row 2 Groq API Key is required/i);
+
+    // 4. fetchProviderModels aborts hung res.json() body read on 6s timeout
+    globalThis.setTimeout = (fn, ms, ...args) => originalSetTimeout(fn, ms === 6000 ? 15 : ms, ...args);
+    let aborted = false;
+    globalThis.fetch = async (_url, opts) => {
+      opts.signal?.addEventListener('abort', () => { aborted = true; }, { once: true });
+      return { ok: true, status: 200, statusText: 'OK', json: () => new Promise(() => {}), text: async () => '' };
+    };
+    const modelRes = await fetchProviderModels('groq', 'gsk_test');
+    assert.equal(modelRes.success, false);
+    assert.match(modelRes.message, /timed out/i);
+    assert.equal(aborted, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.setTimeout = originalSetTimeout;
+  }
+});

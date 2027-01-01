@@ -317,9 +317,10 @@ export function createPropFromVerb(params = {}, customPropDef = null) {
   const startX = safeNum(params.x, 480);
   const startY = safeNum(params.y, 90);
 
-  const effectiveCustomProp = (params.custom_prop && params.custom_prop.matrix)
+  const isRenderableDef = (def) => Boolean(def && (def.matrix || def.visual_spec));
+  const effectiveCustomProp = isRenderableDef(params.custom_prop)
     ? params.custom_prop
-    : (customPropDef && customPropDef.matrix ? customPropDef : null);
+    : (isRenderableDef(customPropDef) ? customPropDef : null);
 
   for (let i = 0; i < count; i++) {
     const offsetX = count > 1 ? (i - (count - 1) / 2) * spreadX : 0;

@@ -32,4 +32,5 @@ export const MAX_SPAWN_TOTAL_PROPS = 24;
 export const MAX_PARTICLE_COUNT = 300;
 export const MAX_PARTICLE_SPREAD = 120;
 export const MAX_DIALOGUE_TEXT_LENGTH = 300;
+export const MAX_WISH_LENGTH = 280;
 export const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;

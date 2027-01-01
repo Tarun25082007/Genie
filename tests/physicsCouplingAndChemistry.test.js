@@ -337,3 +337,24 @@ test('FIRE, SPARK, and SMOKE with velocity zero out velocity and expire; spawnCi
   }
   assert.ok(sandCount > 0 && sandCount <= 500, `Expected <= 500 sand cells, got ${sandCount}`);
 });
+
+test('CellularAutomataEngine skips idle empty buffer rewrites and wakes up on set()', () => {
+  const ca = new CellularAutomataEngine(320, 180);
+  let putCalls = 0;
+  const mockCtx = {
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData: () => { putCalls++; }
+  };
+
+  ca.renderToImageData(mockCtx);
+  ca.renderToImageData(mockCtx);
+  assert.equal(putCalls, 1, 'Consecutive empty renders should skip redundant putImageData calls');
+
+  ca.step([]);
+  assert.equal(ca.hasParticles, false);
+
+  ca.set(160, 90, CELL_TYPES.SAND);
+  assert.equal(ca.hasParticles, true);
+  ca.renderToImageData(mockCtx);
+  assert.equal(putCalls, 2, 'Setting a particle must wake rendering back up');
+});

@@ -118,6 +118,15 @@ test('AudioSynth triggers core SFX cues safely and respects mute flag', () => {
   synth.playThud(1.0);
   synth.playCoin();
   assert.equal(created.oscillators, beforeMuted);
+
+  synth.setMuted(false);
+  ctx.state = 'suspended';
+  const origResume = ctx.resume;
+  ctx.resume = () => Promise.resolve();
+  const beforeSuspended = created.oscillators;
+  synth.playCarCrash();
+  assert.equal(created.oscillators, beforeSuspended);
+  ctx.resume = origResume;
 });
 
 test('AudioSynth startAmbientMusic and stopAmbientMusic manage interval lifecycle cleanly', () => {

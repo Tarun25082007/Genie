@@ -147,6 +147,7 @@ test('DialogueBox renders speaker banner, airtightness score, and ruling toggle 
   assert.match(html, /The Genie/);
   assert.match(html, /AIRTIGHT: 15\/100/);
   assert.match(html, /RULING/);
+  assert.match(html, /aria-expanded="false"/);
   assert.match(html, /#ef4444/);
 });
 

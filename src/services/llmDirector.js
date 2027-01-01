@@ -4,7 +4,8 @@ import {
   DEFAULT_GROQ_MODEL,
   DEFAULT_GROQ_STAGE2_MODEL,
   DEFAULT_GEMINI_MODEL,
-  OUTCOME_MODES
+  OUTCOME_MODES,
+  MAX_WISH_LENGTH
 } from './llm/constants.js';
 import {
   SYSTEM_PROMPT_TEMPLATE,
@@ -84,7 +85,7 @@ export async function interpretWishWithDirector(
   themeContext = null,
   wishNumber = 1
 ) {
-  const cleanWish = typeof wishText === 'string' ? wishText.trim() : '';
+  const cleanWish = typeof wishText === 'string' ? wishText.trim().slice(0, MAX_WISH_LENGTH) : '';
   if (!cleanWish) return null;
 
   const signal = credentials?.signal || null;
@@ -199,10 +200,19 @@ export async function interpretWishWithDirector(
 
     try {
       const stage2Prompt = buildStage2CompilerPrompt(cleanWish, stage1, twistSeed);
-      const stage2Mode = (
-        credentials.ollamaStage2Mode === 'hybrid_groq' ||
-        credentials.ollamaStage2Mode === 'hybrid_gemini'
-      ) ? credentials.ollamaStage2Mode : 'dual_local';
+      const stage2Mode =
+        credentials.stage2Provider === 'groq'
+          ? 'hybrid_groq'
+          : credentials.stage2Provider === 'gemini'
+          ? 'hybrid_gemini'
+          : credentials.stage2Provider === 'ollama_weak'
+          ? 'dual_local'
+          : (
+              credentials.ollamaStage2Mode === 'hybrid_groq' ||
+              credentials.ollamaStage2Mode === 'hybrid_gemini'
+            )
+          ? credentials.ollamaStage2Mode
+          : 'dual_local';
       const candidateHybridGroqKey = (
         credentials.groqApiKey ||
         (credentials.apiKey && !String(credentials.apiKey).trim().startsWith('AIza') ? credentials.apiKey : '') ||

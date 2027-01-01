@@ -181,7 +181,7 @@ export default function GameCanvas({
     cellularGridRef.current = cellularGrid;
 
     // Build Player Ragdoll standing at x = 480, y = 440
-    const ragdoll = new MatterRagdoll(engine.world, 480, 440, customization || {});
+    const ragdoll = new MatterRagdoll(engine.world, 480, 440, customizationRef.current || {});
     ragdollRef.current = ragdoll;
 
     // Mouse Constraint with responsive ResizeObserver coordinate sync
@@ -331,7 +331,7 @@ export default function GameCanvas({
       },
 
       // 2. DESTROY_JOINT
-      onDestroyJoint: (joint, bloodBurst) => {
+      onDestroyJoint: (joint, _bloodBurst) => {
         if (!ragdollRef.current) return;
         ragdollRef.current.severJoint(joint, cellularGridRef.current, audioSynth);
       },
@@ -535,10 +535,21 @@ export default function GameCanvas({
     let blackHoleTick = 0;
     const FIXED_STEP_MS = 1000 / 60;
 
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reducedMotionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let reducedMotion = Boolean(reducedMotionQuery?.matches);
+    const handleReducedMotionChange = (e) => {
+      reducedMotion = Boolean(e.matches);
+    };
+    if (reducedMotionQuery) {
+      if (typeof reducedMotionQuery.addEventListener === 'function') {
+        reducedMotionQuery.addEventListener('change', handleReducedMotionChange);
+      } else if (typeof reducedMotionQuery.addListener === 'function') {
+        reducedMotionQuery.addListener(handleReducedMotionChange);
+      }
+    }
 
     const loop = (currentTime) => {
       const dt = Math.min(0.04, (currentTime - lastTime) / 1000);
@@ -1113,6 +1124,13 @@ export default function GameCanvas({
 
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      if (reducedMotionQuery) {
+        if (typeof reducedMotionQuery.removeEventListener === 'function') {
+          reducedMotionQuery.removeEventListener('change', handleReducedMotionChange);
+        } else if (typeof reducedMotionQuery.removeListener === 'function') {
+          reducedMotionQuery.removeListener(handleReducedMotionChange);
+        }
+      }
       resetChamberBackdropCache();
     };
   }, []);

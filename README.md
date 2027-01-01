@@ -15,6 +15,7 @@ A dark-comedy, hyper-literal 2D physics sandbox game built with **React 18**, **
   - Upright active posture controller with 5 breakable joints (`neck`, `leftShoulder`, `rightShoulder`, `leftHip`, `rightHip`), continuous arterial stump emitters, acid corrosion tracking, gold weight physics, sanity stages (`SANE`, `NERVOUS`, `PARANOID`, `INSANE`), overhead danger tracking, and 1-click resurrection/reset.
 - **Pure Runtime LLM Generation & Freeform Wish Bar (No Presets / No Wish Cache):**
   - Every wish is typed freeform and generated fresh at runtime by your configured LLM provider.
+  - Tracks per-run wish history (injected into Stage 1 / single-stage prompts on Wish 2+ for callbacks and variety) and exposes a collapsible **`LOG (N)` Pact Log** drawer inside `DialogueBox`.
   - Shows live generation stage, elapsed seconds, `aria-live` screen-reader updates, and a **Cancel** button during LLM requests.
   - Includes a compact first-run onboarding banner whenever an active cloud provider is missing its API key.
 - **2-Row LLM Director Router + Editable Cloud Model IDs:**

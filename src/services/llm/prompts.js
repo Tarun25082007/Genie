@@ -15,7 +15,7 @@ CREATIVE FREEDOM & JUDGMENT:
   * "loophole_score": 0..100 (must align with survived: >=50 when survived is true, <=49 when false).
   * "is_true_ending": boolean (set true ONLY on the final wish {{MAX_WISHES}}/{{MAX_WISHES}} when survived is true AND the player genuinely outsmarted the curse/pact through wordplay, paradox, or airtight logic).
 - Vary everything across wishes: opening beat, pacing, spawn directions/heights, motion style, scale, physics twists, materials, emotional arc, and ending. Never default to the same trope, coordinate, or verb combo twice.
-- Build original visual props tailored specifically to the wish using a shaded 16x16 pixel matrix + palette.
+- Build original visual props tailored specifically to the wish using a shaded 16x16 pixel matrix + palette, OR a parametric "visual_spec" ({ archetype, material, modifiers, primary_color, accent_color }).
 
 ARENA & PHYSICS API (960x540 world; inner walls x=36..924, ceiling y=36, floor y=504; player stands near x=480, y=440; Genie floats near x=220, y=220):
 Compose any number of timed events (aim for 4 to 10 distinct beats across 0..4000ms) using these building-block verbs:
@@ -54,6 +54,7 @@ OUTPUT STRICT VALID JSON ONLY (no markdown fences, no extra prose):
     "mass": <number 5..950>,
     "restitution": <number 0..0.95>,
     "anim_style": "<anim_style>",
+    "visual_spec": { "archetype": "<optional archetype>", "material": "<gold|iron|stone|wood|glass|flesh|lava|ice|neon|paper|obsidian|bone|emerald>", "modifiers": ["<spiked|cracked|burning|frozen|crowned|winged|glowing|cursed>"] },
     "palette": { ".": null, "<char>": "<#rrggbb>" },
     "matrix": ["<16 strings of exactly 16 palette chars>"]
   },
@@ -138,7 +139,7 @@ export function populateStage1Prompt(theme, wishNumber = 1, maxWishes = 3, wishH
 
 export const STAGE2_ANIMATION_COMPILER_PROMPT = `Stage 2: 2D Pixel Art & Physics Compiler (960x540; player near 480,440; floor y=504; walls x=36/924; ceiling y=36).
 Faithfully translate the Stage 1 concept into strict JSON only (no markdown fences, no prose):
-1. "custom_prop": original shaded 2-frame 16x16 sprite:
+1. "custom_prop": original shaded 2-frame 16x16 sprite (or optional "visual_spec" {archetype,material,modifiers} fallback):
    - "palette": {".":null,"<char>":"<#rrggbb>",...} (single-char keys, '.' MUST be null).
    - "matrix": EXACTLY 16 strings of EXACTLY 16 palette chars (>=20 non-'.' pixels forming a clear silhouette matching prop_visual_spec).
    - "matrix_frame2": EXACTLY 16 strings of 16 palette chars showing the animated second frame.

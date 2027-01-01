@@ -27,10 +27,11 @@ export function loadInitialSettings() {
 
   const migratedModelsV2 = safeGetItem('genie_model_migrated_v2') === 'true';
   const LEGACY_MODELS = new Set(['llama3.3', 'llama3.2', 'qwen2.5:7b', 'llama3.2:3b']);
+  const envWeakModel = (import.meta.env?.VITE_OLLAMA_WEAK_MODEL || '').trim();
   let weakModel = safeGetItem('genie_ollamaWeakModel');
   if (!weakModel || (!migratedModelsV2 && LEGACY_MODELS.has(weakModel))) {
-    weakModel = DEFAULT_OLLAMA_MODEL;
-    safeSetItem('genie_ollamaWeakModel', DEFAULT_OLLAMA_MODEL);
+    weakModel = envWeakModel || DEFAULT_OLLAMA_MODEL;
+    safeSetItem('genie_ollamaWeakModel', weakModel);
   }
   if (!migratedModelsV2) {
     safeSetItem('genie_model_migrated_v2', 'true');
@@ -100,7 +101,7 @@ export function loadInitialSettings() {
       groqModel: safeGetItem('genie_groqModel') || '',
       geminiModel: safeGetItem('genie_geminiModel') || '',
       endpoint: safeGetItem('genie_endpoint') || import.meta.env?.VITE_OLLAMA_ENDPOINT || 'http://localhost:11434',
-      model: safeGetItem('genie_model') || import.meta.env?.VITE_OLLAMA_MODEL || '',
+      model: safeGetItem('genie_model') || '',
       ollamaWeakModel: weakModel,
       ollamaStage2Mode: savedStage2Mode,
       stage2Provider: savedStage2Provider

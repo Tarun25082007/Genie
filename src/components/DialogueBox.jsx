@@ -268,6 +268,7 @@ export default function DialogueBox({
               <button
                 type="button"
                 aria-label={showLegalBreakdown ? 'Hide legal ruling' : 'View legal ruling'}
+                aria-expanded={showLegalBreakdown}
                 onClick={(e) => {
                   e.stopPropagation();
                   setShowLegalBreakdown((prev) => !prev);

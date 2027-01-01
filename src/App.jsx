@@ -123,7 +123,7 @@ export default function App() {
     setLiveAnnouncement('Wish request cancelled.');
     setCurrentDialogue({
       speaker: customization?.genie?.name || theme.name,
-      text: 'Wish cancelled. Open Settings (top-right) to switch between Local Model, Groq Cloud, or Gemini 3.8.',
+      text: 'Wish cancelled. Open Settings (top-right) to switch between Local Model, Groq Cloud, or Gemini Cloud.',
       loopholeScore: 100,
       loopholeExplanation: 'Request cancelled by player.',
       voicePitch: 1.0,

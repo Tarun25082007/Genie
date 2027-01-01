@@ -13,8 +13,6 @@ export class AudioSynth {
     this.ambientVolume = 0.3;
 
     this.ambientInterval = null;
-    this.pendingTimeouts = new Set();
-    this.currentThemeId = 'djinn';
   }
 
   init() {
@@ -56,10 +54,7 @@ export class AudioSynth {
   }
 
   clearPendingAudio() {
-    if (this.pendingTimeouts && this.pendingTimeouts.size > 0) {
-      this.pendingTimeouts.forEach((timerId) => clearTimeout(timerId));
-      this.pendingTimeouts.clear();
-    }
+    // Reserved hook for future scheduled timers; current SFX use Web Audio clock scheduling.
   }
 
   canPlaySfx() {
@@ -388,7 +383,7 @@ export class AudioSynth {
   playCarCrash() {
     this.playThud(1.7);
     this.playGoreCrunch();
-    if (!this.ctx || this.isMuted) return;
+    if (!this.canPlaySfx() || !this.sfxGain) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();

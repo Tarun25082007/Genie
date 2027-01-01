@@ -280,7 +280,7 @@ export class VFXSystem {
   // =========================================================================
   // 5. HIGH-SPEED ATMOSPHERIC STREAKS
   // =========================================================================
-  recordSpeedStreak(body, propLabel = 'GENERIC') {
+  recordSpeedStreak(body, _propLabel = 'GENERIC') {
     const speed = Math.hypot(body.velocity.x, body.velocity.y);
     if (speed > 8.0) {
       if (this.speedLines.length >= 160) {

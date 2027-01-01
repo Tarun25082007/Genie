@@ -20,7 +20,7 @@ export function useFocusTrap(containerRef, isActive = true) {
 
     const getFocusable = () =>
       Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
-        (el) => el.offsetParent !== null || el === document.activeElement
+        (el) => el.getClientRects().length > 0 || el === document.activeElement
       );
 
     // Move focus inside dialog if focus isn't already there
