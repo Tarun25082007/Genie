@@ -40,17 +40,18 @@ test('Goal 1B enforcement: pre-built sprite/topic synthesizers and wish caches a
   assert.equal(getOffscreenPixelSprite('ANVIL', 3), null);
 });
 
-test('Classic Djinn theme is the sole active realm with MAGIC_LAMP relic and no custom theme CRUD', () => {
-  assert.deepEqual(Object.keys(THEME_SETS), ['djinn_classic']);
+test('Inbuilt themes/relics and custom theme CRUD are restored alongside Classic Djinn', () => {
+  assert.ok(Object.keys(THEME_SETS).length > 1);
+  assert.ok(THEME_SETS.djinn_classic);
   assert.equal(CLASSIC_THEME.id, 'djinn_classic');
   assert.equal(CLASSIC_THEME.maxWishes, 3);
   assert.equal(isValidRelicId('MAGIC_LAMP'), true);
-  assert.equal(isValidRelicId('DRAGON_BALL'), false);
-  assert.equal(Object.keys(RELIC_METADATA).length, 1);
-  assert.equal(Object.prototype.hasOwnProperty.call(themesModule, 'saveCustomTheme'), false);
-  assert.equal(Object.prototype.hasOwnProperty.call(themesModule, 'getAvailableThemes'), false);
-  assert.equal(Object.prototype.hasOwnProperty.call(themesModule, 'deleteCustomTheme'), false);
-  assert.equal(Object.prototype.hasOwnProperty.call(themesModule, 'normalizeThemeDefinition'), false);
+  assert.equal(isValidRelicId('DRAGON_BALL'), true);
+  assert.ok(Object.keys(RELIC_METADATA).length > 1);
+  assert.equal(typeof themesModule.saveCustomTheme, 'function');
+  assert.equal(typeof themesModule.getAvailableThemes, 'function');
+  assert.equal(typeof themesModule.deleteCustomTheme, 'function');
+  assert.equal(typeof themesModule.normalizeThemeDefinition, 'function');
 });
 
 test('drawProceduralRelic renders the classic brass MAGIC_LAMP via Canvas 2D geometry', () => {
